@@ -1,0 +1,166 @@
+<div
+  class="navigator"
+  [attr.lang]="locale"
+  [style.--nav-primary]="primary"
+  [style.--nav-dark]="dark"
+>
+  <button
+    class="launcher"
+    type="button"
+    (click)="open()"
+    [disabled]="!available() || !!session()"
+    aria-haspopup="dialog"
+  >
+    <span aria-hidden="true">✦</span> {{ title }}
+  </button>
+
+  @if (modal()) {
+    <section class="panel request" role="dialog" aria-label="Navigator request">
+      <button class="close" type="button" aria-label="Close Navigator" (click)="close()">×</button>
+      <div class="heading">
+        @if (logo) {
+          <img [src]="logo" alt="" width="40" height="40" />
+        } @else {
+          <span class="badge" aria-hidden="true">✦</span>
+        }
+        <h2>{{ title }}</h2>
+      </div>
+      <form (submit)="$event.preventDefault(); explain()">
+        <label for="navigator-request">What can I help you with?</label>
+        <textarea
+          id="navigator-request"
+          #request
+          [value]="prompt()"
+          (input)="prompt.set(request.value)"
+          [placeholder]="placeholder"
+          maxlength="500"
+          rows="4"
+        ></textarea>
+        @if (notice()) {
+          <p class="notice" role="status">{{ notice() }}</p>
+        }
+        <button class="primary explain" type="submit" [disabled]="!canExplain()">Explain</button>
+      </form>
+    </section>
+  }
+
+  @if (session()) {
+    @if (controlled()) {
+      <div class="shield" aria-hidden="true"></div>
+    }
+    @if (focus(); as target) {
+      <div
+        class="highlight"
+        aria-hidden="true"
+        [style.left.px]="target.x"
+        [style.top.px]="target.y"
+        [style.width.px]="target.width"
+        [style.height.px]="target.height"
+      ></div>
+      @if (controlled()) {
+        <span
+          class="cursor"
+          aria-hidden="true"
+          [style.left.px]="target.x + target.width / 2"
+          [style.top.px]="target.y + target.height / 2"
+          >➤</span
+        >
+      }
+    }
+    <section class="toolbar" aria-label="Navigator session controls">
+      <span class="status" role="status"
+        >{{ phase() }}
+        @if (progress()) {
+          <span>· {{ progress() }}</span>
+        }
+      </span>
+      <button
+        type="button"
+        (click)="requestMicrophone()"
+        [disabled]="!canRecord()"
+        [attr.aria-label]="phase() === 'listening' ? 'Stop microphone' : 'Microphone'"
+      >
+        Mic
+      </button>
+      <button
+        type="button"
+        (click)="speaker()"
+        [attr.aria-pressed]="muted()"
+        [attr.aria-label]="
+          audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
+        "
+      >
+        {{ audioReady() ? 'Play' : muted() ? 'Muted' : 'Speaker' }}
+      </button>
+      <button type="button" (click)="togglePause()" [disabled]="phase() === 'listening'">
+        {{ paused() ? 'Resume' : 'Pause' }}
+      </button>
+      <button type="button" class="stop" (click)="stop()">Stop</button>
+    </section>
+    @if (narration() || voiceNotice() || followUp()) {
+      <section class="caption" aria-label="Navigator explanation">
+        @if (narration()) {
+          <p aria-live="polite">{{ narration() }}</p>
+        }
+        @if (voiceNotice()) {
+          <p class="notice" role="status">{{ voiceNotice() }}</p>
+        }
+        @if (followUp()) {
+          <form (submit)="$event.preventDefault(); submitFollowUp()">
+            <input
+              #question
+              aria-label="Follow-up question"
+              [value]="prompt()"
+              (input)="prompt.set(question.value)"
+              maxlength="500"
+            />
+            <button type="submit" [disabled]="!canExplain()">Ask</button>
+          </form>
+        } @else {
+          <button type="button" (click)="askFollowUp()">Ask a follow-up</button>
+        }
+      </section>
+    }
+  }
+
+  @if (confirmation()) {
+    <section class="panel confirm" role="alertdialog" aria-label="Confirm host action">
+      <h2>Confirm this action</h2>
+      <p>{{ confirmation() }}</p>
+      <div class="actions">
+        <button type="button" (click)="confirm(false)">Cancel</button>
+        <button type="button" class="primary" (click)="confirm(true)" [disabled]="paused()">
+          Continue
+        </button>
+      </div>
+    </section>
+  }
+  @if (micConfirmation()) {
+    <section class="panel confirm" role="alertdialog" aria-label="Microphone permission">
+      <h2>Record a question?</h2>
+      <p>Your host’s speech service will transcribe it. Leave out private information.</p>
+      <div class="actions">
+        <button type="button" (click)="recordQuestion(false)">Cancel</button>
+        <button type="button" class="primary" (click)="recordQuestion(true)">
+          Start recording
+        </button>
+      </div>
+    </section>
+  }
+  @if (feedback()) {
+    <section class="panel feedback" role="dialog" aria-label="Explanation feedback">
+      <h2>Was this explanation helpful?</h2>
+      @if (narration()) {
+        <p>{{ narration() }}</p>
+      }
+      @if (voiceNotice()) {
+        <p class="notice">{{ voiceNotice() }}</p>
+      }
+      <div class="actions">
+        <button type="button" class="primary" (click)="markHelpful()">Yes, Helpful</button>
+        <button type="button" (click)="replay()">Replay</button>
+        <button type="button" (click)="close()">Close</button>
+      </div>
+    </section>
+  }
+</div>

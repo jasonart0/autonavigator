@@ -1,0 +1,160 @@
+export type NavigatorMode = 'guide' | 'demo';
+export type NavigatorIntent =
+  'location' | 'workflow' | 'recommendation' | 'explanation' | 'clarification' | 'unsupported';
+export type NavigatorActionRisk = 'read' | 'record' | 'save' | 'submit' | 'send' | 'modify';
+
+export interface NavigatorLocation {
+  screenId: string;
+  controlId: string;
+}
+
+export interface NavigatorStep extends NavigatorLocation {
+  id: string;
+  instruction: string;
+  /** This transition must be confirmed by the host for both modes. */
+  completionSignal: string;
+  guideEvent?: 'click' | 'change' | 'input' | 'submit';
+  allowDemo?: boolean;
+  permission?: string;
+  risk: NavigatorActionRisk;
+  confirmation?: string;
+}
+
+export interface NavigatorWorkflow {
+  id: string;
+  description: string;
+  steps: readonly NavigatorStep[];
+  expectedResult?: string;
+}
+
+export interface NavigatorFeature {
+  id: string;
+  name: string;
+  description: string;
+  keywords?: readonly string[];
+  benefit?: string;
+  permission?: string;
+  location?: NavigatorLocation;
+  workflows?: readonly NavigatorWorkflow[];
+}
+
+export interface NavigatorKnowledge {
+  version: string;
+  modules: readonly { id: string; name: string; featureIds: readonly string[] }[];
+  screens: readonly { id: string; name: string }[];
+  controls: readonly { id: string; screenId: string; label: string; permission?: string }[];
+  features: readonly NavigatorFeature[];
+}
+
+/** Identifiers only. The library intersects these with the approved catalogue. */
+export interface NavigatorScreenContext {
+  screenId?: string;
+  focusedControlId?: string;
+  visibleControlIds?: readonly string[];
+}
+
+export interface NavigatorBrainRequest {
+  request: string;
+  mode: NavigatorMode;
+  applicationName: string;
+  context: NavigatorScreenContext;
+  features: readonly {
+    id: string;
+    name: string;
+    description: string;
+    benefit?: string;
+    moduleNames: readonly string[];
+    workflows: readonly { id: string; description: string; stepIds: readonly string[] }[];
+    hasLocation: boolean;
+  }[];
+  previousFeatureId?: string;
+  previousStepId?: string;
+}
+
+export interface NavigatorBrainDecision {
+  intent: NavigatorIntent;
+  explanation?: string;
+  featureId?: string;
+  workflowId?: string;
+  /** When supplied, the complete ordered list must match the selected approved workflow. */
+  proposedStepIds?: readonly string[];
+}
+
+export interface NavigatorBrainProgress {
+  featureId: string;
+  workflowId: string;
+  completedStepId: string;
+  completionSignal: string;
+  context: NavigatorScreenContext;
+}
+
+export interface NavigatorBrainProvider {
+  explain(request: NavigatorBrainRequest, signal: AbortSignal): Promise<NavigatorBrainDecision>;
+  observe?(
+    progress: NavigatorBrainProgress,
+    signal: AbortSignal,
+  ): Promise<{ explanation?: string } | void>;
+}
+
+export interface NavigatorVoiceProvider {
+  synthesize(request: { text: string; language?: string }, signal: AbortSignal): Promise<Blob>;
+}
+
+export interface NavigatorSpeechInputProvider {
+  transcribe(
+    request: { stream: MediaStream; language?: string },
+    signal: AbortSignal,
+  ): Promise<string>;
+}
+
+export interface NavigatorActionContext {
+  sessionId: string;
+  featureId: string;
+  workflowId: string;
+  stepId: string;
+  controlId: string;
+  completionSignal: string;
+  previousRevision: number;
+  confirmed: boolean;
+}
+
+export interface NavigatorCompletion {
+  signal: string;
+  revision: number;
+}
+
+export interface NavigatorHostBridge {
+  isAuthenticated(): boolean;
+  hasPermission(permission: string): boolean;
+  /** Return approved text or null. Implement domain-specific redaction here. */
+  sanitizeRequest(request: string): string | null;
+  loadKnowledge(signal: AbortSignal): Promise<NavigatorKnowledge>;
+  readContext(): NavigatorScreenContext;
+  getControl(controlId: string): HTMLElement | null;
+  navigate?(screenId: string, signal: AbortSignal): Promise<void>;
+  execute?(action: NavigatorActionContext, signal: AbortSignal): Promise<void>;
+  readCompletionRevision?(completionSignal: string): number;
+  waitForCompletion?(
+    action: NavigatorActionContext,
+    signal: AbortSignal,
+  ): Promise<NavigatorCompletion | null>;
+  cancel?(sessionId: string): void;
+  onAccessChanged?(refresh: () => void): () => void;
+}
+
+export interface NavigatorConfig {
+  applicationName: string;
+  navigatorName?: string;
+  placeholder?: string;
+  locale?: string;
+  preferredLanguage?: string;
+  branding?: { primaryColor?: string; darkColor?: string; logoUrl?: string };
+  /** Guide is the default. Demo requires explicit host action approval. */
+  defaultMode?: NavigatorMode;
+  hostBridge: NavigatorHostBridge;
+  providers?: {
+    brain?: NavigatorBrainProvider;
+    voice?: NavigatorVoiceProvider;
+    speechInput?: NavigatorSpeechInputProvider;
+  };
+}

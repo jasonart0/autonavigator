@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": {
+    "packageManager": "npm",
+    "analytics": "299f17a1-a42a-46b4-92b3-f11c203fd302"
+  },
+  "newProjectRoot": "projects",
+  "projects": {
+    "auto-navigator": {
+      "projectType": "library",
+      "root": "projects/auto-navigator",
+      "sourceRoot": "projects/auto-navigator/src",
+      "prefix": "lib",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:ng-packagr",
+          "configurations": {
+            "production": {
+              "tsConfig": "projects/auto-navigator/tsconfig.lib.prod.json"
+            },
+            "development": {
+              "tsConfig": "projects/auto-navigator/tsconfig.lib.json"
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "projects/auto-navigator/tsconfig.spec.json"
+          }
+        }
+      }
+    }
+  }
+}
