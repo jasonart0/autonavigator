@@ -26,6 +26,79 @@
         <h2>{{ title }}</h2>
       </div>
       <form (submit)="$event.preventDefault(); explain()">
+        @if (requestContext(); as context) {
+          @if (context.screen) {
+            <p class="request-screen">
+              Current screen <strong>{{ context.screen }}</strong>
+            </p>
+          }
+          @if (context.features.length) {
+            <h3>Available features</h3>
+            @for (feature of context.features; track feature.id) {
+              <details class="feature-details">
+                <summary>{{ feature.label }}</summary>
+                @if (feature.description) {
+                  <p>{{ feature.description }}</p>
+                }
+                @if (feature.benefit) {
+                  <p>{{ feature.benefit }}</p>
+                }
+                <button type="button" (click)="prompt.set('What is ' + feature.label + '?')">
+                  Ask about {{ feature.label }}
+                </button>
+                @for (workflow of feature.workflows; track workflow.id) {
+                  <details class="workflow-details">
+                    <summary>{{ workflow.label }}</summary>
+                    @if (workflow.description) {
+                      <p>{{ workflow.description }}</p>
+                    }
+                    <ol>
+                      @for (step of workflow.steps; track step.id) {
+                        <li>{{ step.instruction }}</li>
+                      }
+                    </ol>
+                    @if (workflow.expectedResult) {
+                      <p><strong>Expected result</strong> {{ workflow.expectedResult }}</p>
+                    }
+                    <div class="actions">
+                      <button
+                        type="button"
+                        (click)="startWorkflow(feature.id, workflow.id, 'guide')"
+                      >
+                        Start guide
+                      </button>
+                      @if (workflow.canRun) {
+                        <button
+                          class="primary"
+                          type="button"
+                          (click)="startWorkflow(feature.id, workflow.id, 'demo')"
+                        >
+                          Run workflow
+                        </button>
+                      }
+                    </div>
+                  </details>
+                }
+              </details>
+            }
+          }
+          @if (context.controls.length) {
+            <h3>Controls on this screen</h3>
+            <ul class="request-options">
+              @for (control of context.controls; track control.id) {
+                <li>
+                  @if (control.question; as question) {
+                    <button type="button" (click)="prompt.set(question)">
+                      {{ control.label }}
+                    </button>
+                  } @else {
+                    <span>{{ control.label }}</span>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        }
         <label for="navigator-request">What can I help you with?</label>
         <textarea
           id="navigator-request"
@@ -158,7 +231,9 @@
       }
       <div class="actions">
         <button type="button" class="primary" (click)="markHelpful()">Yes, Helpful</button>
-        <button type="button" (click)="replay()">Replay</button>
+        @if (canReplay()) {
+          <button type="button" (click)="replay()">Replay</button>
+        }
         <button type="button" (click)="close()">Close</button>
       </div>
     </section>

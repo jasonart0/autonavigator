@@ -4,6 +4,9 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "outDir": "../../out-tsc/spec",
+    "paths": {
+      "auto-navigator": ["./src/public-api.ts"]
+    },
     "types": [
       "vitest/globals"
     ]

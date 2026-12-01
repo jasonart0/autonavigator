@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { AutoNavigatorComponent, provideAutoNavigator } from '../public-api';
 import type {
+  NavigatorActionContext,
   NavigatorBrainProvider,
   NavigatorHostBridge,
   NavigatorKnowledge,
@@ -56,9 +57,11 @@ async function setup(
     voiceFailure?: boolean;
     sensitive?: boolean;
     speechInput?: NavigatorSpeechInputProvider;
+    catalogue?: NavigatorKnowledge;
+    defaultMode?: NavigatorMode;
   } = {},
 ) {
-  const knowledge = structuredClone(catalogue);
+  const knowledge = structuredClone(options.catalogue || catalogue);
   if (options.sensitive) {
     const step = knowledge.features[0].workflows![0].steps[0];
     step.risk = 'save';
@@ -85,7 +88,10 @@ async function setup(
       if (options.completion !== false) revision++;
     }),
     readCompletionRevision: () => revision,
-    waitForCompletion: vi.fn(async () => ({ signal: 'draft-visible', revision })),
+    waitForCompletion: vi.fn(async (action: NavigatorActionContext) => ({
+      signal: action.completionSignal,
+      revision,
+    })),
     cancel: vi.fn(),
   } satisfies NavigatorHostBridge;
   const voice = vi.fn(async () => {
@@ -112,6 +118,7 @@ async function setup(
       provideAutoNavigator({
         applicationName: 'Maximus',
         navigatorName: 'Maximus Navigator',
+        defaultMode: options.defaultMode,
         locale: 'en-US',
         branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
         hostBridge: bridge,
@@ -152,6 +159,90 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  for (const entry of ['request', 'catalogue'] as const) {
+    it(`completes Add Lead through the ${entry} after a confirmed save`, async () => {
+      const leadCatalogue: NavigatorKnowledge = {
+        ...catalogue,
+        features: [
+          {
+            id: 'leads',
+            name: 'Leads',
+            description: 'Manage sales leads.',
+            workflows: [
+              {
+                id: 'add-lead',
+                name: 'Add a lead',
+                description: 'Save a lead using the host form.',
+                expectedResult: 'The lead is saved.',
+                steps: [
+                  {
+                    id: 'open',
+                    screenId: 'scribe',
+                    controlId: 'scribe-title',
+                    instruction: 'Open the lead form.',
+                    completionSignal: 'lead-form-open',
+                    risk: 'read',
+                    allowDemo: true,
+                  },
+                  {
+                    id: 'save',
+                    screenId: 'scribe',
+                    controlId: 'draft',
+                    instruction: 'Save the lead.',
+                    completionSignal: 'lead-created',
+                    risk: 'save',
+                    allowDemo: true,
+                    confirmation: 'Save this lead?',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      const { fixture, component, bridge, explain } = await setup({
+        catalogue: leadCatalogue,
+        defaultMode: 'demo',
+      });
+      if (entry === 'request') {
+        await explain('How do I add lead?', 'demo');
+        expect(component.narration()).toContain('2. Save the lead.');
+        expect(bridge.execute).not.toHaveBeenCalled();
+        void explain('Add Lead', 'demo');
+      } else {
+        component.open();
+        const root = fixture.nativeElement as HTMLElement;
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(root.querySelector('.workflow-details ol')?.textContent).toContain(
+            'Open the lead form.',
+          );
+        });
+        expect(root.querySelector('.workflow-details')?.textContent).toContain(
+          'The lead is saved.',
+        );
+        root.querySelector<HTMLButtonElement>('.workflow-details .primary')!.click();
+      }
+      await vi.waitFor(() => expect(component.confirmation()).toBe('Save this lead?'));
+      expect(bridge.execute).toHaveBeenCalledTimes(1);
+      expect(bridge.execute).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ stepId: 'open' }),
+        expect.any(AbortSignal),
+      );
+      component.confirm(true);
+      await vi.waitFor(() => expect(component.feedback()).toBe(true));
+      expect(bridge.execute).toHaveBeenLastCalledWith(
+        expect.objectContaining({ stepId: 'save', confirmed: true, previousRevision: 1 }),
+        expect.any(AbortSignal),
+      );
+      expect(component.narration()).toBe('The lead is saved.');
+      component.replay();
+      expect(component.session()).toBeNull();
+      expect(bridge.execute).toHaveBeenCalledTimes(2);
+    });
+  }
+
   it('renders one Explain action and host branding before a session', async () => {
     const { fixture, component } = await setup();
     component.open();

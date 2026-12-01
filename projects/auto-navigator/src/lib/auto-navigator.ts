@@ -24,6 +24,7 @@ import {
   approvedContext,
   approvedFeatures,
   brainRequest,
+  isExplanationRequest,
   localDecision,
   permitted,
   registered,
@@ -46,6 +47,29 @@ interface Plan {
   workflow?: NavigatorWorkflow;
 }
 
+interface RequestOption {
+  id: string;
+  label: string;
+}
+
+interface WorkflowSelection {
+  featureId: string;
+  workflowId: string;
+}
+
+interface WorkflowPreview extends RequestOption {
+  description?: string;
+  steps: readonly NavigatorStep[];
+  expectedResult?: string;
+  canRun: boolean;
+}
+
+interface FeaturePreview extends RequestOption {
+  description?: string;
+  benefit?: string;
+  workflows: WorkflowPreview[];
+}
+
 @Component({
   selector: 'auto-navigator',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -61,6 +85,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   private readonly providers = this.config?.providers;
   private readonly lifetime = new AbortController();
   private readonly unsubscribe?: () => void;
+  private requestContextLoad?: AbortController;
   private voice?: AbortController;
   private microphone?: AbortController;
   private confirmResult?: (answer: boolean) => void;
@@ -77,7 +102,13 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly session = signal<Run | null>(null);
   readonly prompt = signal('');
   readonly modal = signal(false);
+  protected readonly requestContext = signal<{
+    screen?: string;
+    features: FeaturePreview[];
+    controls: (RequestOption & { question?: string })[];
+  } | null>(null);
   readonly feedback = signal(false);
+  protected readonly canReplay = signal(false);
   readonly notice = signal('');
   readonly narration = signal('');
   readonly voiceNotice = signal('');
@@ -140,21 +171,112 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.feedback.set(false);
     this.notice.set('');
     this.modal.set(true);
+    void this.loadRequestContext();
   }
 
   close(): void {
+    this.clearRequestContext();
     this.stop();
     this.modal.set(false);
     this.feedback.set(false);
   }
 
-  async explain(mode = this.config?.defaultMode || 'guide'): Promise<void> {
+  private async loadRequestContext(): Promise<void> {
+    const host = this.host;
+    this.clearRequestContext();
+    if (!this.browser || !host) return;
+
+    const controller = new AbortController();
+    this.requestContextLoad = controller;
+    try {
+      const knowledge = await bounded(controller.signal, (signal) => host.loadKnowledge(signal));
+      if (controller.signal.aborted || !this.modal() || !host.isAuthenticated()) return;
+
+      const { screenId, visibleControlIds } = host.readContext();
+      const screens = knowledge.screens.filter((screen) => screen.id === screenId);
+      const screen = screens.length === 1 ? safeText(screens[0].name, 120) : undefined;
+      const features: FeaturePreview[] = [];
+      const locationQuestions = new Map<string, string>();
+      for (const feature of approvedFeatures(knowledge, host)) {
+        const label = safeText(feature.name, 120);
+        if (!label) continue;
+        const workflows: WorkflowPreview[] = [];
+        for (const entry of feature.workflows || []) {
+          const workflow = verifiedWorkflow(knowledge, host, feature, entry.id);
+          if (!workflow) continue;
+          const name = safeText(workflow.name, 120);
+          const description = safeText(workflow.description);
+          workflows.push({
+            id: workflow.id,
+            label: name || description || workflow.id,
+            description: name ? description : undefined,
+            steps: workflow.steps.map((step) => ({ ...step })),
+            expectedResult: safeText(workflow.expectedResult),
+            canRun:
+              this.config?.defaultMode === 'demo' && workflow.steps.every((step) => step.allowDemo),
+          });
+        }
+        features.push({
+          id: feature.id,
+          label,
+          description: safeText(feature.description),
+          benefit: safeText(feature.benefit),
+          workflows,
+        });
+        const location = feature.location;
+        if (location && location.screenId === screenId) {
+          locationQuestions.set(location.controlId, `Where is ${label}?`);
+        }
+      }
+
+      const controls: (RequestOption & { question?: string })[] = [];
+      const visible = visibleControlIds && new Set(visibleControlIds);
+      for (const { id, screenId: controlScreen, label } of knowledge.controls) {
+        if (controlScreen !== screenId || (visible && !visible.has(id))) continue;
+        const name = safeText(label, 120);
+        const location = { screenId: controlScreen, controlId: id };
+        if (!name || !registered(knowledge, host, location)) continue;
+        const element = this.control(location);
+        if (
+          !element ||
+          element.closest('[hidden], [aria-hidden="true"]') ||
+          element.checkVisibility?.({ visibilityProperty: true }) === false
+        )
+          continue;
+        controls.push({ id, label: name, question: locationQuestions.get(id) });
+      }
+      this.requestContext.set({ screen, features, controls });
+    } catch {
+      // The free-text request is still available if the host catalogue fails to load.
+    } finally {
+      if (this.requestContextLoad === controller) this.requestContextLoad = undefined;
+    }
+  }
+
+  private clearRequestContext(): void {
+    this.requestContextLoad?.abort();
+    this.requestContextLoad = undefined;
+    this.requestContext.set(null);
+  }
+
+  explain(mode = this.config?.defaultMode || 'guide'): Promise<void> {
+    return this.startRequest(mode);
+  }
+
+  protected startWorkflow(featureId: string, workflowId: string, mode: NavigatorMode): void {
+    void this.startRequest(mode, { featureId, workflowId });
+  }
+
+  private async startRequest(
+    mode: NavigatorMode,
+    selection?: WorkflowSelection,
+    replay = false,
+  ): Promise<void> {
     const host = this.host;
     const config = this.config;
     if (!host || !config || !host.isAuthenticated() || this.session()) return;
-    const entered = safeText(this.prompt(), 500);
-    const request = entered && this.sanitize(entered);
-    if (!request) {
+    const request = selection ? undefined : this.sanitize(this.prompt());
+    if (!selection && !request) {
       this.notice.set('Use a short request without private information.');
       return;
     }
@@ -164,6 +286,9 @@ export class AutoNavigatorComponent implements OnDestroy {
       controller: new AbortController(),
     };
     this.session.set(run);
+    this.lastRun = undefined;
+    this.canReplay.set(false);
+    this.clearRequestContext();
     this.modal.set(false);
     this.feedback.set(false);
     this.narration.set('');
@@ -175,52 +300,95 @@ export class AutoNavigatorComponent implements OnDestroy {
 
     try {
       const knowledge = await this.knowledge(run);
-      const features = approvedFeatures(knowledge, host);
-      const local = () => localDecision(request, features, this.previousFeature);
       let decision: NavigatorBrainDecision;
-      if (this.providers?.brain) {
-        const input = brainRequest(
-          request,
-          mode,
-          config.applicationName,
-          knowledge,
-          host,
-          this.previousFeature,
-          this.previousStep,
-        );
-        try {
-          decision = await bounded(run.controller.signal, (signal) =>
-            this.providers!.brain!.explain(input, signal),
-          );
-        } catch {
-          if (!this.active(run)) return;
-          const fallback = features.find((feature) => feature.id === local().featureId);
-          this.fail(
-            'The host assistant is unavailable. ' +
-              (safeText(fallback?.description) || 'Please try again.'),
-          );
-          return;
-        }
-      } else decision = local();
+      if (selection) {
+        decision = { intent: 'workflow', ...selection };
+      } else {
+        decision = await this.decide(run, request!, knowledge);
+      }
       await this.assertActive(run);
       if (decision?.intent === 'clarification' || decision?.intent === 'unsupported') {
         this.fail(safeText(decision.explanation) || 'Which feature or task did you mean?');
         return;
       }
-      const plan = this.plan(await this.knowledge(run), decision);
+      const latest = await this.knowledge(run);
+      let plan = this.plan(latest, decision);
+      if (
+        request &&
+        plan.workflow &&
+        (isExplanationRequest(request) ||
+          (/\b(how to|how do i|how can i|show me how)\b/i.test(request) &&
+            plan.workflow.steps.some((step) => step.risk !== 'read')))
+      ) {
+        plan = this.plan(latest, {
+          intent: 'explanation',
+          featureId: plan.feature.id,
+          workflowId: plan.workflow.id,
+        });
+      }
+      if (replay && plan.workflow) throw new Error('Replay cannot start a workflow.');
+      if (
+        selection &&
+        mode === 'demo' &&
+        (config.defaultMode !== 'demo' || !plan.workflow?.steps.every((step) => step.allowDemo))
+      )
+        throw new Error('The host has not enabled automatic execution for this workflow.');
       if (this.previousFeature !== plan.feature.id) this.previousStep = undefined;
       this.previousFeature = plan.feature.id;
       if (plan.location) await this.showLocation(run, plan.location, plan.feature.id);
       await this.say(run, plan.explanation, !plan.workflow);
       if (plan.workflow) await this.walk(run, plan.feature, plan.workflow);
       if (!this.active(run)) return;
-      this.lastRun = { request, mode };
+      if (request && !plan.workflow) {
+        this.lastRun = { request, mode };
+        this.canReplay.set(true);
+      }
       this.stop();
       this.feedback.set(true);
     } catch {
       if (this.active(run))
         this.fail('The host could not verify this walkthrough. No further actions were taken.');
     }
+  }
+
+  private async decide(
+    run: Run,
+    request: string,
+    knowledge: NavigatorKnowledge,
+  ): Promise<NavigatorBrainDecision> {
+    const host = this.host!;
+    const features = approvedFeatures(knowledge, host).map((feature) => ({
+      ...feature,
+      workflows: feature.workflows?.filter((item) =>
+        verifiedWorkflow(knowledge, host, feature, item.id),
+      ),
+    }));
+    const local = () => localDecision(request, features, this.previousFeature);
+    const brain = this.providers?.brain;
+    if (brain) {
+      const input = brainRequest(
+        request,
+        run.mode,
+        this.config!.applicationName,
+        knowledge,
+        host,
+        this.previousFeature,
+        this.previousStep,
+      );
+      try {
+        return await bounded(run.controller.signal, (signal) => brain.explain(input, signal));
+      } catch {
+        await this.assertActive(run);
+        const fallback = features.find((feature) => feature.id === local().featureId);
+        return {
+          intent: 'unsupported',
+          explanation:
+            'The host assistant is unavailable. ' +
+            (safeText(fallback?.description, 2400) || 'Please try again.'),
+        };
+      }
+    }
+    return local();
   }
 
   private plan(knowledge: NavigatorKnowledge, decision: NavigatorBrainDecision): Plan {
@@ -248,7 +416,28 @@ export class AutoNavigatorComponent implements OnDestroy {
     const noActions =
       decision.proposedStepIds === undefined ||
       (Array.isArray(decision.proposedStepIds) && decision.proposedStepIds.length === 0);
-    if (decision.intent === 'explanation' && noActions) return { feature, explanation };
+    if (decision.intent === 'explanation' && noActions) {
+      const details = [explanation];
+      for (const entry of feature.workflows || []) {
+        if (decision.workflowId && decision.workflowId !== entry.id) continue;
+        const workflow = verifiedWorkflow(knowledge, host, feature, entry.id);
+        if (!workflow) continue;
+        const name = safeText(workflow.name, 120);
+        const description = safeText(workflow.description, 400);
+        const expected = safeText(workflow.expectedResult);
+        const preview = [
+          name,
+          description,
+          ...workflow.steps.map((step, index) => `${index + 1}. ${step.instruction}`),
+          expected && `Expected result: ${expected}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+        if (!safeText([...details, preview].join('\n\n'), 2400)) break;
+        details.push(preview);
+      }
+      return { feature, explanation: details.join('\n\n') };
+    }
     if (
       decision.intent === 'location' &&
       noActions &&
@@ -286,12 +475,9 @@ export class AutoNavigatorComponent implements OnDestroy {
     for (const [index, step] of workflow.steps.entries()) {
       await this.verifyStep(run, feature.id, workflow.id, step);
       this.previousStep = step.id;
-      if (
-        index === 0 &&
-        feature.location?.screenId === step.screenId &&
-        host.readContext().screenId !== step.screenId
-      ) {
-        await this.showLocation(run, feature.location, feature.id);
+      if (index === 0 && host.navigate && host.readContext().screenId !== step.screenId) {
+        await bounded(run.controller.signal, (signal) => host.navigate!(step.screenId, signal));
+        await this.verifyStep(run, feature.id, workflow.id, step);
       }
       this.setTarget(step);
       this.progress.set(index + 1 + ' / ' + workflow.steps.length);
@@ -373,8 +559,11 @@ export class AutoNavigatorComponent implements OnDestroy {
         }
       }
     }
-    const expected = safeText(workflow.expectedResult);
-    if (expected) await this.say(run, expected, true);
+    await this.say(
+      run,
+      safeText(workflow.expectedResult) || 'The host verified all workflow steps.',
+      true,
+    );
   }
 
   private async verifyStep(
@@ -683,7 +872,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     if (!last || !this.host?.isAuthenticated()) return;
     this.feedback.set(false);
     this.prompt.set(last.request);
-    void this.explain(last.mode);
+    void this.startRequest(last.mode, undefined, true);
   }
 
   markHelpful(): void {
@@ -726,6 +915,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.stop();
     this.modal.set(true);
     this.notice.set(message);
+    void this.loadRequestContext();
   }
   private active(run: Run): boolean {
     return this.session() === run && !run.controller.signal.aborted;
@@ -774,6 +964,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.clearRequestContext();
     this.lifetime.abort();
     this.unsubscribe?.();
     this.stop();

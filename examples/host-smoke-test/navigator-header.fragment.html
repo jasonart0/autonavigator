@@ -1,0 +1,25 @@
+<div id="navigator-smoke-fixture">
+  <input id="navigator-smoke-open-revision" #openRevision type="number" value="0" hidden />
+  <input id="navigator-smoke-save-revision" #saveRevision type="number" value="0" hidden />
+  <button id="navigator-smoke-settings" type="button">Settings</button>
+  <button
+    id="navigator-smoke-open-lead"
+    type="button"
+    (click)="leadForm.hidden = false; savedLead.hidden = true; openRevision.stepUp()"
+  >
+    Add Lead
+  </button>
+  <div #leadForm id="navigator-smoke-lead-form" hidden>
+    <label for="navigator-smoke-lead-name">Lead name</label>
+    <input id="navigator-smoke-lead-name" type="text" value="Sample lead" readonly />
+    <button
+      id="navigator-smoke-save-lead"
+      type="button"
+      (click)="leadForm.hidden = true; savedLead.hidden = false; saveRevision.stepUp()"
+    >
+      Save sample lead
+    </button>
+  </div>
+  <p #savedLead id="navigator-smoke-lead-saved" role="status" hidden>Sample lead saved.</p>
+</div>
+<auto-navigator />

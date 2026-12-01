@@ -119,6 +119,63 @@ input {
 textarea {
   resize: vertical;
 }
+.request-screen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 12px;
+}
+.request h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.request-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.request-options li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.request-options button,
+.request-options span {
+  display: block;
+  max-width: 100%;
+  padding: 4px 8px;
+}
+.feature-details,
+.workflow-details {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid #d8e2ed;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.feature-details summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.feature-details summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.feature-details > button + .workflow-details {
+  margin-top: 8px;
+}
+.workflow-details:last-child {
+  margin-bottom: 0;
+}
+.workflow-details ol {
+  margin: 8px 0;
+  padding-inline-start: 24px;
+}
+.workflow-details li + li {
+  margin-top: 4px;
+}
 .explain {
   margin-top: 12px;
   width: 100%;
@@ -184,7 +241,8 @@ textarea {
   width: min(330px, calc(100vw - 24px));
   padding: 12px;
 }
-.caption p {
+.caption p,
+.feedback p {
   white-space: pre-line;
 }
 .caption form {

@@ -166,6 +166,7 @@ export function brainRequest(
           ? [
               {
                 id: workflow.id,
+                name: safeText(workflow.name, 120),
                 description: safeText(workflow.description, 400) || '',
                 stepIds: workflow.steps.map((step) => step.id),
               },
@@ -177,24 +178,45 @@ export function brainRequest(
   };
 }
 
+export function isExplanationRequest(request: string): boolean {
+  return /\b(what is|what does|explain|describe)\b/i.test(request);
+}
+
 export function localDecision(
   request: string,
   features: NavigatorFeature[],
   previous?: string,
 ): NavigatorBrainDecision {
   const text = request.toLowerCase();
+  const phrase = (value: string) =>
+    ' ' +
+    (value.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+      .filter((word) => !['a', 'an', 'the'].includes(word))
+      .join(' ') +
+    ' ';
+  const requestPhrase = phrase(request);
+  const namedWorkflows = (feature: NavigatorFeature) =>
+    (feature.workflows || []).filter((workflow) => {
+      const name = safeText(workflow.name, 120);
+      return name && phrase(name).trim() && requestPhrase.includes(phrase(name));
+    });
   const words = new Set(text.match(/[a-z0-9]{3,}/g) || []);
   const ranked = features
-    .map((feature) => ({
-      feature,
-      score:
-        (text.includes(feature.name.toLowerCase()) ? 20 : 0) +
-        (feature.keywords || []).reduce(
-          (score, key) =>
-            score + (words.has(key.toLowerCase()) || text.includes(key.toLowerCase()) ? 3 : 0),
-          0,
-        ),
-    }))
+    .map((feature) => {
+      const workflows = namedWorkflows(feature);
+      return {
+        feature,
+        workflows,
+        score:
+          (workflows.length ? 30 : 0) +
+          (text.includes(feature.name.toLowerCase()) ? 20 : 0) +
+          (feature.keywords || []).reduce(
+            (score, key) =>
+              score + (words.has(key.toLowerCase()) || text.includes(key.toLowerCase()) ? 3 : 0),
+            0,
+          ),
+      };
+    })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
   if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
@@ -219,14 +241,22 @@ export function localDecision(
       intent: 'unsupported',
       explanation: 'I could not match that request to an available feature.',
     };
-  const workflow = feature.workflows?.[0];
   if (feature.location && /\b(where|find|locate)\b/.test(text))
     return { intent: 'location', featureId: feature.id };
-  if (!workflow || /\b(what is|what does|explain|describe)\b/.test(text))
-    return { intent: 'explanation', featureId: feature.id };
+  const workflows = feature.workflows || [];
+  const matches = ranked[0]?.workflows || [];
+  if (!workflows.length || isExplanationRequest(request))
+    return {
+      intent: 'explanation',
+      featureId: feature.id,
+      workflowId: matches.length === 1 ? matches[0].id : undefined,
+    };
+  const choices = matches.length ? matches : workflows;
+  if (choices.length > 1)
+    return { intent: 'clarification', explanation: 'Choose a workflow under Available features.' };
   return {
     intent: /\b(too much time|struggl\w*|save time)\b/.test(text) ? 'recommendation' : 'workflow',
     featureId: feature.id,
-    workflowId: workflow.id,
+    workflowId: choices[0].id,
   };
 }

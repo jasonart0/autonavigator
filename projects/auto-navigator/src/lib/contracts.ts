@@ -22,6 +22,8 @@ export interface NavigatorStep extends NavigatorLocation {
 
 export interface NavigatorWorkflow {
   id: string;
+  /** Display title and an optional phrase for matching a request, such as Add a lead. */
+  name?: string;
   description: string;
   steps: readonly NavigatorStep[];
   expectedResult?: string;
@@ -64,7 +66,12 @@ export interface NavigatorBrainRequest {
     description: string;
     benefit?: string;
     moduleNames: readonly string[];
-    workflows: readonly { id: string; description: string; stepIds: readonly string[] }[];
+    workflows: readonly {
+      id: string;
+      name?: string;
+      description: string;
+      stepIds: readonly string[];
+    }[];
     hasLocation: boolean;
   }[];
   previousFeatureId?: string;
