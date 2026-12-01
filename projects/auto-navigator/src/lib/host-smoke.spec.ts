@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AutoNavigatorComponent } from 'auto-navigator';
 import { navigatorProvider } from '../../../../examples/host-smoke-test/navigator.config';
+import type { NavigatorBrainRequest } from 'auto-navigator';
 
 @Component({
   imports: [AutoNavigatorComponent],
@@ -16,93 +17,128 @@ async function mountSmokeHost() {
   }).compileComponents();
   const fixture = TestBed.createComponent(SmokeHost);
   fixture.detectChanges();
-  return { fixture, host: fixture.nativeElement as HTMLElement };
+  const host = fixture.nativeElement as HTMLElement;
+  const navigator = host.querySelector('auto-navigator')!.shadowRoot!;
+  return { fixture, host, navigator };
 }
 
 describe('Host smoke example', () => {
-  it('highlights the registered Settings button and shows explanation feedback', async () => {
-    const { fixture, host } = await mountSmokeHost();
-    const settings = host.querySelector<HTMLButtonElement>('#navigator-smoke-settings')!;
-    // jsdom has no layout, so give the registered control a distinct rectangle.
-    const bounds = vi
-      .spyOn(settings, 'getBoundingClientRect')
-      .mockReturnValue(DOMRect.fromRect({ x: 24, y: 40, width: 120, height: 32 }));
+  afterEach(() => vi.unstubAllGlobals());
 
-    host.querySelector<HTMLButtonElement>('button.launcher')!.click();
+  function mockBrain() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init: RequestInit) => {
+        if (path !== '/api/navigator/explain') return new Response(null, { status: 503 });
+        const input = JSON.parse(String(init.body)) as NavigatorBrainRequest;
+        return Response.json(
+          input.selectedWorkflow
+            ? { intent: 'workflow', ...input.selectedWorkflow }
+            : { intent: 'location', featureId: 'settings' },
+        );
+      }),
+    );
+  }
+
+  it('shows the host key error without acting on a typed Add Lead prompt', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ code: 'NAVIGATOR_OPENAI_KEY_MISSING' }, { status: 503 })),
+    );
+    const { fixture, host, navigator } = await mountSmokeHost();
+    navigator.querySelector<HTMLButtonElement>('.anv-launcher')!.click();
+    fixture.detectChanges();
+    const request = navigator.querySelector<HTMLTextAreaElement>('textarea')!;
+    request.value = 'add lead';
+    request.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    navigator.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(host.querySelector('.request-screen strong')?.textContent).toBe('Home');
-      expect(host.querySelector('.feature-details summary')?.textContent?.trim()).toBe('Settings');
-      expect(host.querySelector('.request-options button')?.textContent?.trim()).toBe('Settings');
+      expect(navigator.querySelector('.anv-notice')?.textContent).toContain(
+        'OpenAI API key is missing',
+      );
     });
-    host.querySelector<HTMLElement>('.feature-details summary')!.click();
-    const feature = host.querySelector<HTMLButtonElement>('.feature-details > button')!;
-    const control = host.querySelector<HTMLButtonElement>('.request-options button')!;
+    expect(host.querySelector<HTMLElement>('#navigator-smoke-lead-form')?.hidden).toBe(true);
+    expect(navigator.querySelector('.anv-feedback')).toBeNull();
+  });
+
+  it('explains the registered Settings feature without highlighting or navigating', async () => {
+    mockBrain();
+    const { fixture, navigator } = await mountSmokeHost();
+
+    navigator.querySelector<HTMLButtonElement>('button.anv-launcher')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(navigator.querySelector('.anv-request-screen strong')?.textContent).toBe('Home');
+      expect(navigator.querySelector('.anv-feature-details summary')?.textContent?.trim()).toBe(
+        'Settings',
+      );
+      expect(navigator.querySelector('.anv-request-options button')?.textContent?.trim()).toBe(
+        'Settings',
+      );
+    });
+    navigator.querySelector<HTMLElement>('.anv-feature-details summary')!.click();
+    const feature = navigator.querySelector<HTMLButtonElement>('.anv-feature-details > button')!;
+    const control = navigator.querySelector<HTMLButtonElement>('.anv-request-options button')!;
     feature.click();
     fixture.detectChanges();
-    const request = host.querySelector<HTMLTextAreaElement>('textarea')!;
+    const request = navigator.querySelector<HTMLTextAreaElement>('textarea')!;
     expect(request.value).toBe('What is Settings?');
     control.click();
     fixture.detectChanges();
     expect(request.value).toBe('Where is Settings?');
-    host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
-
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      const highlight = host.querySelector<HTMLElement>('.highlight');
-      expect(bounds).toHaveBeenCalled();
-      expect(highlight?.style.left).toBe('24px');
-      expect(highlight?.style.width).toBe('120px');
-    });
+    request.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
 
     await vi.waitFor(
       () => {
         fixture.detectChanges();
-        const feedback = host.querySelector('[role="dialog"][aria-label="Explanation feedback"]');
+        const feedback = navigator.querySelector(
+          '[role="dialog"][aria-label="Explanation feedback"]',
+        );
         expect(feedback?.textContent).toContain('Settings is where you manage app preferences.');
-        expect(host.querySelector('.highlight')).toBeNull();
+        expect(navigator.querySelector('.anv-highlight')).toBeNull();
       },
       { timeout: 4000 },
     );
   });
 
   it('shows the Add Lead workflow and saves the sample only after confirmation', async () => {
-    const { fixture, host } = await mountSmokeHost();
+    mockBrain();
+    const { fixture, host, navigator } = await mountSmokeHost();
     const leadForm = host.querySelector<HTMLElement>('#navigator-smoke-lead-form')!;
     const saved = host.querySelector<HTMLElement>('#navigator-smoke-lead-saved')!;
-    host.querySelector<HTMLButtonElement>('.launcher')!.click();
+    navigator.querySelector<HTMLButtonElement>('.anv-launcher')!.click();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      const workflow = host.querySelector('.workflow-details');
+      const workflow = navigator.querySelector('.anv-workflow-details');
       expect(workflow?.querySelector('summary')?.textContent).toBe('Add a lead');
       expect(
         Array.from(workflow?.querySelectorAll('ol li') || [], (step) => step.textContent),
       ).toEqual(['Open the Add Lead form.', 'Review the prefilled sample lead and save it.']);
       expect(workflow?.textContent).toContain('Expected result');
-      expect(workflow?.querySelector('.primary')?.textContent?.trim()).toBe('Run workflow');
+      expect(workflow?.querySelector('.anv-primary')?.textContent?.trim()).toBe('Run workflow');
     });
 
-    const request = host.querySelector<HTMLTextAreaElement>('textarea')!;
-    request.value = 'add lead';
-    request.dispatchEvent(new Event('input', { bubbles: true }));
-    fixture.detectChanges();
-    host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    navigator.querySelector<HTMLButtonElement>('.anv-workflow-details .anv-primary')!.click();
 
     await vi.waitFor(
       () => {
         fixture.detectChanges();
-        expect(host.querySelector('.confirm')?.textContent).toContain('Save the sample lead?');
+        expect(navigator.querySelector('.anv-confirm')?.textContent).toContain(
+          'Save the sample lead?',
+        );
       },
       { timeout: 4000 },
     );
     expect(leadForm.hidden).toBe(false);
     expect(saved.hidden).toBe(true);
-    host.querySelector<HTMLButtonElement>('.confirm .primary')!.click();
+    navigator.querySelector<HTMLButtonElement>('.anv-confirm .anv-primary')!.click();
 
     await vi.waitFor(
       () => {
         fixture.detectChanges();
-        expect(host.querySelector('.feedback')?.textContent).toContain(
+        expect(navigator.querySelector('.anv-feedback')?.textContent).toContain(
           'The sample lead was saved for this page session.',
         );
         expect(saved.hidden).toBe(false);

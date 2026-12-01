@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { inject, isDevMode } from '@angular/core';
-import { provideAutoNavigator } from 'auto-navigator';
+import { createNavigatorHttpProviders, provideAutoNavigator } from 'auto-navigator';
 import type { NavigatorHostBridge, NavigatorKnowledge } from 'auto-navigator';
 
 const screenId = 'navigator-smoke-home';
@@ -135,7 +135,9 @@ export const navigatorProvider = provideAutoNavigator(() => ({
   applicationName: 'Test App',
   navigatorName: 'Auto Navigator',
   placeholder: 'What would you like to do in Test App?',
+  features: { settings: true, leads: true },
   branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
   defaultMode: 'demo',
   hostBridge: createNavigatorSmokeBridge(inject(DOCUMENT)),
+  providers: createNavigatorHttpProviders(),
 }));

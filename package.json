@@ -6,7 +6,7 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test",
+    "test": "node --test projects/auto-navigator/server/index.spec.mjs && ng test",
     "pack:local": "ng build auto-navigator && npm pack ./dist/auto-navigator --pack-destination ./dist",
     "pack:angular19": "npm --prefix tools/angular19 run pack"
   },

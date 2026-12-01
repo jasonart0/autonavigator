@@ -1,5 +1,4 @@
 import type {
-  NavigatorBrainDecision,
   NavigatorBrainRequest,
   NavigatorFeature,
   NavigatorHostBridge,
@@ -137,8 +136,16 @@ export function brainRequest(
   bridge: NavigatorHostBridge,
   previousFeatureId?: string,
   previousStepId?: string,
+  selectedWorkflow?: NavigatorBrainRequest['selectedWorkflow'],
 ): NavigatorBrainRequest {
   const features = approvedFeatures(knowledge, bridge);
+  const selected =
+    selectedWorkflow && features.find((feature) => feature.id === selectedWorkflow.featureId);
+  if (
+    selectedWorkflow &&
+    (!selected || !verifiedWorkflow(knowledge, bridge, selected, selectedWorkflow.workflowId))
+  )
+    throw new Error('The selected workflow is not available.');
   const previous = features.find((feature) => feature.id === previousFeatureId);
   const previousStepIsApproved = previous?.workflows?.some((workflow) =>
     verifiedWorkflow(knowledge, bridge, previous, workflow.id)?.steps.some(
@@ -152,7 +159,8 @@ export function brainRequest(
     context: approvedContext(knowledge, bridge),
     previousFeatureId: previous?.id,
     previousStepId: previousStepIsApproved ? previousStepId : undefined,
-    features: features.slice(0, 60).map((feature) => ({
+    selectedWorkflow,
+    features: (selected ? [selected] : features.slice(0, 60)).map((feature) => ({
       id: feature.id,
       name: safeText(feature.name, 120) || feature.id,
       description: safeText(feature.description, 600) || '',
@@ -175,88 +183,5 @@ export function brainRequest(
       }),
       hasLocation: !!feature.location && registered(knowledge, bridge, feature.location),
     })),
-  };
-}
-
-export function isExplanationRequest(request: string): boolean {
-  return /\b(what is|what does|explain|describe)\b/i.test(request);
-}
-
-export function localDecision(
-  request: string,
-  features: NavigatorFeature[],
-  previous?: string,
-): NavigatorBrainDecision {
-  const text = request.toLowerCase();
-  const phrase = (value: string) =>
-    ' ' +
-    (value.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
-      .filter((word) => !['a', 'an', 'the'].includes(word))
-      .join(' ') +
-    ' ';
-  const requestPhrase = phrase(request);
-  const namedWorkflows = (feature: NavigatorFeature) =>
-    (feature.workflows || []).filter((workflow) => {
-      const name = safeText(workflow.name, 120);
-      return name && phrase(name).trim() && requestPhrase.includes(phrase(name));
-    });
-  const words = new Set(text.match(/[a-z0-9]{3,}/g) || []);
-  const ranked = features
-    .map((feature) => {
-      const workflows = namedWorkflows(feature);
-      return {
-        feature,
-        workflows,
-        score:
-          (workflows.length ? 30 : 0) +
-          (text.includes(feature.name.toLowerCase()) ? 20 : 0) +
-          (feature.keywords || []).reduce(
-            (score, key) =>
-              score + (words.has(key.toLowerCase()) || text.includes(key.toLowerCase()) ? 3 : 0),
-            0,
-          ),
-      };
-    })
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score);
-  if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
-    return {
-      intent: 'clarification',
-      explanation:
-        'Did you mean ' +
-        ranked
-          .slice(0, 2)
-          .map((item) => item.feature.name)
-          .join(' or ') +
-        '?',
-    };
-  }
-  const feature =
-    ranked[0]?.feature ||
-    (/\b(it|that|again|previous|this feature)\b/.test(text)
-      ? features.find((item) => item.id === previous)
-      : undefined);
-  if (!feature)
-    return {
-      intent: 'unsupported',
-      explanation: 'I could not match that request to an available feature.',
-    };
-  if (feature.location && /\b(where|find|locate)\b/.test(text))
-    return { intent: 'location', featureId: feature.id };
-  const workflows = feature.workflows || [];
-  const matches = ranked[0]?.workflows || [];
-  if (!workflows.length || isExplanationRequest(request))
-    return {
-      intent: 'explanation',
-      featureId: feature.id,
-      workflowId: matches.length === 1 ? matches[0].id : undefined,
-    };
-  const choices = matches.length ? matches : workflows;
-  if (choices.length > 1)
-    return { intent: 'clarification', explanation: 'Choose a workflow under Available features.' };
-  return {
-    intent: /\b(too much time|struggl\w*|save time)\b/.test(text) ? 'recommendation' : 'workflow',
-    featureId: feature.id,
-    workflowId: choices[0].id,
   };
 }

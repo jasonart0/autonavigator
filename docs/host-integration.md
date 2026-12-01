@@ -6,10 +6,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.1.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.0.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.1.0-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.0-ng19.0.tgz"
 ```
 
 Add `AutoNavigatorComponent` to the standalone host layout's `imports` and mount one instance:
@@ -22,24 +22,38 @@ Add one provider to your existing application configuration. This example uses t
 
 ```ts
 import { inject } from '@angular/core';
-import { provideAutoNavigator } from 'auto-navigator';
+import { createNavigatorHttpProviders, provideAutoNavigator } from 'auto-navigator';
 import { AppNavigatorBridge } from './app-navigator-bridge';
-import { hostBrain, hostVoice } from './navigator-adapters';
 
 export const navigatorProvider = provideAutoNavigator(() => ({
   applicationName: 'Maximus',
   navigatorName: 'Maximus Navigator',
+  launcherLabel: 'Auto Navigator',
+  submitLabel: 'Explain',
+  textareaLabel: 'What can I help you with?',
   placeholder: 'What would you like to do in Maximus?',
+  features: { leads: true, settings: true, reports: false },
   branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
   locale: 'en-US',
   preferredLanguage: 'en',
   defaultMode: 'guide',
   hostBridge: inject(AppNavigatorBridge),
-  providers: { brain: hostBrain, voice: hostVoice },
+  providers: createNavigatorHttpProviders(),
 }));
 ```
 
 Include `navigatorProvider` in your existing Angular `ApplicationConfig.providers` array.
+Use `branding` to customize the colors and logo. Navigator renders its UI in a shadow root
+with private `anv-` classes. If a UI test locates internal Navigator elements, query inside
+`auto-navigator.shadowRoot`. Host controls registered in `NavigatorHostBridge` stay in the host DOM.
+
+Use `navigatorName` for the dialog title, `launcherLabel` for the launcher, `submitLabel` for the
+main submit button, and `textareaLabel` to show a label above the textarea. Omit `textareaLabel`
+to use the default accessible label with the compact layout.
+
+In `features`, use the feature IDs returned by the host bridge. When the map is supplied, only
+features explicitly set to `true` can be browsed, matched, or run. Omit the map to use all features
+the current user is allowed to access. Host permissions still apply to every enabled feature.
 
 ### Run a local smoke test
 
@@ -55,22 +69,23 @@ component and append `AutoNavigatorComponent` to its `imports`. Copy the full
 into the header template. If you installed the earlier fixture, replace its Settings button and
 Navigator markup with this fragment so the IDs and Navigator instance occur once.
 
-Run the host in development mode and open Navigator:
+Wire the two backend routes below, then run the host in development mode and open Navigator:
 
-1. Confirm that **Home**, **Settings**, and **Leads** appear. Ask `Where is Settings?` to verify the
-   Settings highlight.
-2. Expand **Leads** and **Add a lead** to review the steps and expected result. Ask
-   `How do I add a lead?` to get an explanation, or type `add lead` and press **Explain** to run
-   the workflow. You can also select **Run workflow** from the expanded details.
+1. With the backend key unset, submit `add lead`. The modal should show an OpenAI key error
+   and the sample form should stay closed. Set the key and restart the backend for the next step.
+2. Ask `How do I add a lead?` or type `add lead`. Navigator should explain the approved workflow
+   without opening the form. To test the action separately, expand **Browse app features**,
+   **Leads**, then **Add a lead**, and select **Run workflow**.
 3. Wait for the sample form to open and select **Continue** in the save confirmation. The fragment
    displays **Sample lead saved.** and Navigator shows feedback after confirming the sample save.
 
-The fixture uses a prefilled sample, page-local state, and text explanations. It runs without API
-keys or a backend. For actual leads, use the host's authorized bridge and save service.
+The fixture uses a prefilled sample and page-local state. Its browser adapters use the host
+backend for explanations and explicit workflow requests. For actual leads, use the host's
+authorized bridge and save service.
 
 ## Register approved workflows
 
-The request panel uses the catalogue to show the current screen title, available features and
+The request panel's **Browse app features** section uses the catalogue to show the current screen title, available features and
 their descriptions, and registered controls on that screen. Expand a feature to read its workflows,
 ordered instructions, and expected results. Return the current `screenId` from `readContext`, and
 include `visibleControlIds` when the host tracks which controls are visible. Selecting a control
@@ -83,9 +98,9 @@ Each executable step declares a completion signal and a risk. `readCompletionRev
 ### Example: Add Lead
 
 Register a `Leads` feature with permission `leads:create`, then register its workflow with the
-name `Add a lead`. The local matcher recognizes `Add Lead` from that name. A configured brain
-provider should return `intent: 'workflow'` with the same approved feature and workflow IDs for
-an action request, and `intent: 'explanation'` for a request to explain the flow.
+name `Add a lead`. Typed prompts only explain approved features and workflows. **Start guide**
+and **Run workflow** are explicit selections. Both require a successful backend reply with
+`intent: 'workflow'` and the same approved feature and workflow IDs.
 
 ```ts
 import type { NavigatorWorkflow } from 'auto-navigator';
@@ -122,8 +137,7 @@ export const addLeadWorkflow: NavigatorWorkflow = {
 3. Publish `lead-created` only after the database or API confirms that this specific submission
    succeeded. Correlate the completion with the supplied action context. A click, an unrelated
    submission, or validation failure must not advance this workflow.
-4. Keep `defaultMode: 'guide'` to offer **Start guide**. Set `defaultMode: 'demo'` when the host wants
-   registered commands to use automated steps by default. **Run workflow** is shown for a verified
+4. Keep `defaultMode: 'guide'` to offer **Start guide**. **Run workflow** is shown for a verified
    workflow when every step has `allowDemo: true` and the host enables Demo as its default. If users
    still need to fill the form interactively, omit `allowDemo` on the save step.
 
@@ -131,67 +145,61 @@ Call the registered `onAccessChanged` listener when the user's session or author
 
 ## Browser adapters
 
-Use same-origin routes implemented by the host backend. These adapters attach to the existing authenticated session. They only send sanitized text and approved metadata.
+`providers: createNavigatorHttpProviders()` connects to the host's authenticated, same-origin
+`POST /api/navigator/explain` and `POST /api/navigator/speech` routes. Replace the old manual
+adapters with this factory so key errors from the backend appear in the request dialog.
 
-```ts
-import type {
-  NavigatorBrainDecision,
-  NavigatorBrainProvider,
-  NavigatorVoiceProvider,
-} from 'auto-navigator';
+## Configure a dedicated OpenAI key on the host backend
 
-async function post(path: string, data: unknown, signal: AbortSignal): Promise<Response> {
-  const response = await fetch(path, {
-    method: 'POST',
-    credentials: 'same-origin',
-    redirect: 'error',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-    signal,
-  });
-  if (!response.ok) throw new Error('The host Navigator service is unavailable.');
-  return response;
-}
+Create a separate OpenAI project for Navigator and issue a dedicated restricted project key.
+Grant the API permissions required for Responses and Audio Speech. Inject the key only into
+the backend service handling Navigator routes when you need isolation from other application
+code. Code sharing the same backend process can read its environment variables.
+[OpenAI project and key permissions](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
 
-export const hostBrain: NavigatorBrainProvider = {
-  async explain(request, signal) {
-    return (
-      await post('/api/navigator/explain', request, signal)
-    ).json() as Promise<NavigatorBrainDecision>;
-  },
-  async observe(progress, signal) {
-    return (await post('/api/navigator/progress', progress, signal)).json();
-  },
-};
-
-export const hostVoice: NavigatorVoiceProvider = {
-  async synthesize(request, signal) {
-    const response = await post('/api/navigator/speech', request, signal);
-    return response.blob();
-  },
-};
-```
-
-The progress route is optional. Omit the `observe` method if the server does not need a new model request after every verified step. Also omit `speechInput` by default. If your host permits voice capture, implement `NavigatorSpeechInputProvider` using your approved transport and authorization. The user must opt in before the library opens a microphone. Stop terminates the capture and aborts its transport. Keep microphone capture disabled on screens where you cannot approve what may be recorded.
-
-## Configure providers on the host backend
-
-Set the provider credentials in the host **backend process environment** or deployment secret store.
-For a local PowerShell session, set the variables before starting the backend in that session:
+Copy [`.env.example`](../examples/host-smoke-test/.env.example) to `.env` in the host backend
+project and set `AUTO_NAVIGATOR_OPENAI_API_KEY`. Keep `.env` gitignored and load it with the
+backend's existing environment loader. Alternatively, set it in the backend PowerShell session:
 
 ```powershell
-$env:OPENAI_API_KEY = '<your OpenAI key>'
-$env:DEEPGRAM_API_KEY = '<your Deepgram key>'
+$env:AUTO_NAVIGATOR_OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Auto Navigator OpenAI API key' -AsSecureString)).Password
 ```
 
-Read the variables in the backend only, for example `process.env.OPENAI_API_KEY` and
-`process.env.DEEPGRAM_API_KEY` on Node. The Angular `navigator.config.ts` registers browser
-adapters for the same-origin routes. Keep keys out of Angular environment files and the browser bundle.
-Named workflows and on-screen instructions work from the registered catalogue without provider keys.
+The library reads only `AUTO_NAVIGATOR_OPENAI_API_KEY`. The browser adapters call the host's
+same-origin routes and receive the decision JSON, MP3 audio, or a safe error code.
 
-1. **OpenAI GPT for reasoning.** Implement `/api/navigator/explain` behind the application's existing authentication. Reload the approved catalogue for the current user. Re-sanitize the request and intersect supplied context IDs with that catalogue. If visual context is necessary, obtain a host-approved redacted view on the server. Send approved educational context and the question to the OpenAI Responses API. Keep the model and key in server configuration. Use a compatible structured-output model with a strict schema containing `intent`, `explanation`, `featureId`, `workflowId`, and `proposedStepIds`. Use `store: false` when appropriate to your data policy. Handle refusals and incomplete results, strip nullable optional fields, and validate identifiers against the server catalogue before returning. Keep generated prose separate from action IDs. The model must describe intended actions before execution and discuss outcomes only after seeing a verified result. [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses)
-2. **Deepgram Aura-2 for voice.** Implement `/api/navigator/speech` behind the same authentication. After validating the authorized text and the permitted length, send `{ "text": approvedNarration }` to Deepgram's Speak v1 endpoint with a server-selected Aura-2 model and MP3 encoding. Authenticate from the server using `Authorization: Token <server-held key>`. One supported voice example is `aura-2-thalia-en`. Return only the audio bytes with `Content-Type: audio/mpeg` and `Cache-Control: no-store`. The browser sees the host route and audio only. [Deepgram Aura-2 REST request](https://developers.deepgram.com/reference/text-to-speech/speak-request)
-3. **Authorize spend before each call.** Enforce a user or tenant entitlement, a spending ceiling, request limits, and bounded input/output sizes. Record usage totals without logging sensitive payloads. On quota exhaustion, return a normal application error such as HTTP 429. Keep configuration and provider secrets server-side. The Navigator uses on-screen text on voice failure and does not select another provider.
+On a Node 22+ backend, install the same Navigator package in the backend project, then import the
+backend entry point once after loading the environment. The helper uses the Responses API and
+Audio Speech API directly, and checks returned feature, workflow, and step IDs against the supplied
+catalogue.
 
-Angular validation protects the walkthrough interface. Your host backend still owns final authorization, request and audio privacy, spending, and write enforcement.
+```ts
+import { createNavigatorOpenAI, NavigatorOpenAIError } from 'auto-navigator/server';
+
+let navigatorAI: ReturnType<typeof createNavigatorOpenAI> | undefined;
+const getNavigatorAI = () => (navigatorAI ??= createNavigatorOpenAI());
+
+// POST /api/navigator/explain, after authenticating and rebuilding approvedInput.
+async function explainRoute(approvedInput, signal) {
+  try {
+    return Response.json(await getNavigatorAI().explain(approvedInput, signal));
+  } catch (error) {
+    const code = error instanceof NavigatorOpenAIError ? error.code : 'NAVIGATOR_UNAVAILABLE';
+    return Response.json({ code }, { status: 503 });
+  }
+}
+
+// POST /api/navigator/speech, after validating approvedNarration.
+const audio = await getNavigatorAI().speech(approvedNarration, signal);
+```
+
+Keep the backend import out of Angular files. Wire both routes into the host framework's existing
+authentication, authorization, request limits, and error handling. Re-sanitize the request and
+rebuild approved context from the server catalogue before calling `explain`. Only forward
+`selectedWorkflow` for an explicit selection whose IDs and permissions the server has checked.
+Leave it unset for typed prompts. Validate narration
+against the host's data policy before calling `speech`. Apply feature flags and user permissions
+on the backend as well. The host bridge still owns navigation, confirmation, and writes.
+
+`AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL` optionally selects a structured-output model for this adapter.
+By default, it uses `gpt-4.1-mini` for decisions and `gpt-4o-mini-tts` for narration.

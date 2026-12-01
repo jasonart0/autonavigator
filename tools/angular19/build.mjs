@@ -32,6 +32,10 @@ try {
     filter: (path) => !path.endsWith('.spec.ts'),
   });
   cpSync(join(library, 'README.md'), join(stage, 'README.md'));
+  mkdirSync(join(stage, 'server'), { recursive: true });
+  for (const file of ['index.mjs', 'index.d.mts']) {
+    cpSync(join(library, 'server', file), join(stage, 'server', file));
+  }
   writeJson(join(stage, 'package.json'), {
     ...manifest,
     version: manifest.version + '-ng19.0',
@@ -40,7 +44,11 @@ try {
   });
   const packageConfig = join(stage, 'ng-package.json');
   const tsconfig = join(stage, 'tsconfig.json');
-  writeJson(packageConfig, { dest: './output', lib: { entryFile: 'src/public-api.ts' } });
+  writeJson(packageConfig, {
+    dest: './output',
+    assets: ['server/index.mjs', 'server/index.d.mts'],
+    lib: { entryFile: 'src/public-api.ts' },
+  });
   writeJson(tsconfig, {
     compilerOptions: {
       strict: true,

@@ -76,6 +76,8 @@ export interface NavigatorBrainRequest {
   }[];
   previousFeatureId?: string;
   previousStepId?: string;
+  /** Set only for an explicit workflow button selection. Typed requests are explanation-only. */
+  selectedWorkflow?: { featureId: string; workflowId: string };
 }
 
 export interface NavigatorBrainDecision {
@@ -105,13 +107,6 @@ export interface NavigatorBrainProvider {
 
 export interface NavigatorVoiceProvider {
   synthesize(request: { text: string; language?: string }, signal: AbortSignal): Promise<Blob>;
-}
-
-export interface NavigatorSpeechInputProvider {
-  transcribe(
-    request: { stream: MediaStream; language?: string },
-    signal: AbortSignal,
-  ): Promise<string>;
 }
 
 export interface NavigatorActionContext {
@@ -152,7 +147,12 @@ export interface NavigatorHostBridge {
 export interface NavigatorConfig {
   applicationName: string;
   navigatorName?: string;
+  launcherLabel?: string;
+  submitLabel?: string;
+  textareaLabel?: string;
   placeholder?: string;
+  /** When supplied, only registered feature IDs explicitly set to true are available. */
+  features?: Readonly<Record<string, boolean>>;
   locale?: string;
   preferredLanguage?: string;
   branding?: { primaryColor?: string; darkColor?: string; logoUrl?: string };
@@ -162,6 +162,5 @@ export interface NavigatorConfig {
   providers?: {
     brain?: NavigatorBrainProvider;
     voice?: NavigatorVoiceProvider;
-    speechInput?: NavigatorSpeechInputProvider;
   };
 }

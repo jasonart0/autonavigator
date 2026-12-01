@@ -3,10 +3,10 @@ import { AutoNavigatorComponent, provideAutoNavigator } from '../public-api';
 import type {
   NavigatorActionContext,
   NavigatorBrainProvider,
+  NavigatorConfig,
   NavigatorHostBridge,
   NavigatorKnowledge,
   NavigatorMode,
-  NavigatorSpeechInputProvider,
 } from '../public-api';
 
 const catalogue: NavigatorKnowledge = {
@@ -52,13 +52,16 @@ const catalogue: NavigatorKnowledge = {
 
 async function setup(
   options: {
-    brain?: NavigatorBrainProvider;
+    brain?: NavigatorBrainProvider | false;
     completion?: boolean;
     voiceFailure?: boolean;
     sensitive?: boolean;
-    speechInput?: NavigatorSpeechInputProvider;
     catalogue?: NavigatorKnowledge;
     defaultMode?: NavigatorMode;
+    display?: Pick<
+      NavigatorConfig,
+      'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features'
+    >;
   } = {},
 ) {
   const knowledge = structuredClone(options.catalogue || catalogue);
@@ -98,6 +101,27 @@ async function setup(
     if (options.voiceFailure) throw new Error('Host budget limit');
     return new Blob(['synthetic test fixture'], { type: 'audio/mpeg' });
   });
+  const brain =
+    options.brain === false
+      ? undefined
+      : options.brain ||
+        ({
+          async explain(input) {
+            if (input.selectedWorkflow) return { intent: 'workflow', ...input.selectedWorkflow };
+            const feature = input.features[0];
+            if (!feature)
+              return {
+                intent: 'unsupported',
+                explanation: 'I could not match an available feature.',
+              };
+            const workflow = feature.workflows[0];
+            return {
+              intent: workflow ? 'workflow' : 'explanation',
+              featureId: feature.id,
+              workflowId: workflow?.id,
+            };
+          },
+        } satisfies NavigatorBrainProvider);
   class TestURL extends URL {
     static override createObjectURL(): string {
       return 'blob:navigator-test';
@@ -118,15 +142,15 @@ async function setup(
       provideAutoNavigator({
         applicationName: 'Maximus',
         navigatorName: 'Maximus Navigator',
-        defaultMode: options.defaultMode,
+        defaultMode: options.defaultMode || 'demo',
         locale: 'en-US',
         branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
         hostBridge: bridge,
         providers: {
-          brain: options.brain,
+          brain,
           voice: { synthesize: voice },
-          speechInput: options.speechInput,
         },
+        ...options.display,
       }),
     ],
   }).compileComponents();
@@ -138,6 +162,12 @@ async function setup(
     component.prompt.set(request);
     return component.explain(mode);
   };
+  const runWorkflow = (mode: NavigatorMode, featureId = 'scribe', workflowId = 'generate') => {
+    const testComponent = component as unknown as {
+      startWorkflow(featureId: string, workflowId: string, mode: NavigatorMode): Promise<void>;
+    };
+    return testComponent.startWorkflow(featureId, workflowId, mode);
+  };
   return {
     fixture,
     component,
@@ -147,6 +177,7 @@ async function setup(
     voice,
     region,
     explain,
+    runWorkflow,
     completeUserAction: () => revision++,
     revoke: () => (permitted = false),
   };
@@ -159,6 +190,86 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  it('shows the OpenAI key error and stays inactive without a brain provider', async () => {
+    const { bridge, component, explain, runWorkflow } = await setup({ brain: false });
+    const started = vi.fn();
+    component.sessionStarted.subscribe(started);
+    await explain('Add Lead', 'demo');
+    await runWorkflow('demo');
+    expect(component.notice()).toContain('OpenAI API key is missing');
+    expect(component.canExplain()).toBe(false);
+    expect(bridge.loadKnowledge).not.toHaveBeenCalled();
+    expect(bridge.navigate).not.toHaveBeenCalled();
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it('blocks a selected workflow when OpenAI rejects the key', async () => {
+    const brain = vi
+      .fn<NavigatorBrainProvider['explain']>()
+      .mockRejectedValue({ code: 'NAVIGATOR_OPENAI_KEY_INVALID' });
+    const { bridge, component, runWorkflow, voice } = await setup({ brain: { explain: brain } });
+    await runWorkflow('demo');
+    expect(component.notice()).toContain('OpenAI rejected the Navigator API key');
+    expect(bridge.navigate).not.toHaveBeenCalled();
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(voice).not.toHaveBeenCalled();
+  });
+
+  it('opens the request dialog and resets the launcher on Escape', async () => {
+    const { fixture } = await setup();
+    const host = fixture.nativeElement as HTMLElement;
+    const root = host.shadowRoot!;
+    const launcher = root.querySelector<HTMLButtonElement>('.anv-launcher')!;
+    launcher.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('dialog.anv-request')?.hasAttribute('open')).toBe(true);
+    });
+    expect(host.querySelector('.anv-launcher')).toBeNull();
+    const classNames = Array.from(root.querySelectorAll('[class]')).flatMap((element) =>
+      Array.from(element.classList),
+    );
+    expect(classNames.every((name) => name.startsWith('anv-'))).toBe(true);
+    expect(launcher.getAttribute('aria-expanded')).toBe('true');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root.querySelector('dialog.anv-request')).toBeNull();
+    expect(launcher.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('uses host form labels and excludes disabled features from typed requests', async () => {
+    const { bridge, component, fixture } = await setup({
+      display: {
+        navigatorName: 'Host Navigator',
+        launcherLabel: 'Open help',
+        submitLabel: 'Get help',
+        textareaLabel: 'Your question',
+        features: { scribe: false },
+      },
+    });
+    component.open();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('.anv-request-screen strong')?.textContent).toBe('Home');
+    });
+    expect(root.querySelector('.anv-launcher')?.textContent).toContain('Open help');
+    expect(root.querySelector('.anv-request h2')?.textContent).toBe('Host Navigator');
+    expect(root.querySelector('label[for="anv-request"]')?.textContent?.trim()).toBe(
+      'Your question',
+    );
+    expect(root.querySelector('.anv-request button[type="submit"]')?.textContent?.trim()).toBe(
+      'Get help',
+    );
+    expect(root.querySelector('.anv-feature-details')).toBeNull();
+
+    component.prompt.set('Generate clinical notes');
+    await component.explain('demo');
+    expect(component.notice()).toContain('could not match');
+    expect(bridge.execute).not.toHaveBeenCalled();
+  });
+
   for (const entry of ['request', 'catalogue'] as const) {
     it(`completes Add Lead through the ${entry} after a confirmed save`, async () => {
       const leadCatalogue: NavigatorKnowledge = {
@@ -200,7 +311,7 @@ describe('Auto Navigator public integration', () => {
           },
         ],
       };
-      const { fixture, component, bridge, explain } = await setup({
+      const { fixture, component, bridge, explain, runWorkflow } = await setup({
         catalogue: leadCatalogue,
         defaultMode: 'demo',
       });
@@ -208,20 +319,23 @@ describe('Auto Navigator public integration', () => {
         await explain('How do I add lead?', 'demo');
         expect(component.narration()).toContain('2. Save the lead.');
         expect(bridge.execute).not.toHaveBeenCalled();
-        void explain('Add Lead', 'demo');
+        await explain('Add Lead', 'demo');
+        expect(bridge.navigate).not.toHaveBeenCalled();
+        expect(bridge.execute).not.toHaveBeenCalled();
+        void runWorkflow('demo', 'leads', 'add-lead');
       } else {
         component.open();
-        const root = fixture.nativeElement as HTMLElement;
+        const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
         await vi.waitFor(() => {
           fixture.detectChanges();
-          expect(root.querySelector('.workflow-details ol')?.textContent).toContain(
+          expect(root.querySelector('.anv-workflow-details ol')?.textContent).toContain(
             'Open the lead form.',
           );
         });
-        expect(root.querySelector('.workflow-details')?.textContent).toContain(
+        expect(root.querySelector('.anv-workflow-details')?.textContent).toContain(
           'The lead is saved.',
         );
-        root.querySelector<HTMLButtonElement>('.workflow-details .primary')!.click();
+        root.querySelector<HTMLButtonElement>('.anv-workflow-details .anv-primary')!.click();
       }
       await vi.waitFor(() => expect(component.confirmation()).toBe('Save this lead?'));
       expect(bridge.execute).toHaveBeenCalledTimes(1);
@@ -247,77 +361,69 @@ describe('Auto Navigator public integration', () => {
     const { fixture, component } = await setup();
     component.open();
     fixture.detectChanges();
-    const root = fixture.nativeElement as HTMLElement;
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
     expect(root.querySelector('h2')?.textContent).toBe('Maximus Navigator');
     expect(root.querySelector('textarea')?.placeholder).toBe(
       'What would you like to do in Maximus?',
     );
     expect(root.querySelectorAll('form button[type=submit]')).toHaveLength(1);
-    expect(root.querySelector('.toolbar')).toBeNull();
+    expect(root.querySelector('.anv-toolbar')).toBeNull();
     expect(
-      root.querySelector<HTMLElement>('.navigator')?.style.getPropertyValue('--nav-primary'),
+      root
+        .querySelector<HTMLElement>('.anv-navigator')
+        ?.style.getPropertyValue('--anv-brand-primary'),
     ).toBe('#1C75BC');
   });
 
   for (const mode of ['demo', 'guide'] as const) {
-    it('locates AI Scribe in ' + mode, async () => {
+    it('explains AI Scribe without navigating in ' + mode, async () => {
       const { bridge, explain, component } = await setup();
       await explain('Where can I find AI Scribe?', mode);
-      expect(bridge.navigate).toHaveBeenCalledWith('scribe', expect.any(AbortSignal));
+      expect(bridge.navigate).not.toHaveBeenCalled();
       expect(bridge.execute).not.toHaveBeenCalled();
       expect(component.feedback()).toBe(true);
     });
 
-    for (const [scenario, request] of [
-      ['usage', 'Show me how to generate clinical notes'],
-      ['recommendation', 'I spend too much time writing notes. Can you help?'],
-    ]) {
-      it('handles AI Scribe ' + scenario + ' in ' + mode, async () => {
-        const mock = await setup();
-        const action = vi.fn();
-        const add = document.addEventListener.bind(document);
-        vi.spyOn(document, 'addEventListener').mockImplementation((name, listener, options) => {
-          add(name, listener, options);
-          if (
-            name === 'click' &&
-            typeof listener === 'function' &&
-            typeof options === 'object' &&
-            options?.signal &&
-            !('passive' in options)
-          ) {
-            queueMicrotask(() => {
-              listener({
-                target: mock.region.querySelector('#draft'),
-                isTrusted: true,
-              } as unknown as Event);
-              mock.completeUserAction();
-              action();
-            });
-          }
-        });
-        await mock.explain(request, mode);
-        expect(mock.bridge.execute).toHaveBeenCalledTimes(mode === 'demo' ? 1 : 0);
-        expect(action).toHaveBeenCalledTimes(mode === 'guide' ? 1 : 0);
-        expect(mock.bridge.waitForCompletion).toHaveBeenCalledWith(
-          expect.objectContaining({
-            completionSignal: 'draft-visible',
-            previousRevision: 0,
-          }),
-          expect.any(AbortSignal),
-        );
-        expect(mock.component.feedback()).toBe(true);
-        if (scenario === 'recommendation')
-          expect(mock.voice.mock.calls[0]).toEqual([
-            expect.objectContaining({ text: expect.stringContaining('I recommend AI Scribe.') }),
-            expect.any(AbortSignal),
-          ]);
+    it('runs the explicitly selected AI Scribe workflow in ' + mode, async () => {
+      const mock = await setup();
+      const action = vi.fn();
+      const add = document.addEventListener.bind(document);
+      vi.spyOn(document, 'addEventListener').mockImplementation((name, listener, options) => {
+        add(name, listener, options);
+        if (
+          name === 'click' &&
+          typeof listener === 'function' &&
+          typeof options === 'object' &&
+          options?.signal &&
+          !('passive' in options)
+        ) {
+          queueMicrotask(() => {
+            listener({
+              target: mock.region.querySelector('#draft'),
+              isTrusted: true,
+            } as unknown as Event);
+            mock.completeUserAction();
+            action();
+          });
+        }
       });
-    }
+      await mock.runWorkflow(mode);
+      expect(mock.bridge.execute).toHaveBeenCalledTimes(mode === 'demo' ? 1 : 0);
+      expect(action).toHaveBeenCalledTimes(mode === 'guide' ? 1 : 0);
+      expect(mock.bridge.waitForCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          completionSignal: 'draft-visible',
+          previousRevision: 0,
+        }),
+        expect.any(AbortSignal),
+      );
+      expect(mock.component.feedback()).toBe(true);
+    });
   }
 
   it('requires confirmation for a sensitive Demo action and rejects stale completion', async () => {
-    const { component, bridge, explain } = await setup({ sensitive: true, completion: false });
-    const pending = explain('AI Scribe', 'demo');
+    const { component, bridge, runWorkflow } = await setup({ sensitive: true, completion: false });
+    const pending = runWorkflow('demo');
     await vi.waitFor(() => expect(component.confirmation()).toBe('Save this synthetic sample?'));
     expect(bridge.execute).not.toHaveBeenCalled();
     component.confirm(true);
@@ -347,7 +453,7 @@ describe('Auto Navigator public integration', () => {
     expect(signal.aborted).toBe(true);
     finish({ intent: 'location', featureId: 'scribe' });
     await Promise.resolve();
-    expect(mock.bridge.navigate).toHaveBeenCalledTimes(1);
+    expect(mock.bridge.navigate).not.toHaveBeenCalled();
     expect(mock.component.session()).toBeNull();
     expect(mock.component.focus()).toBeNull();
   });
@@ -362,7 +468,7 @@ describe('Auto Navigator public integration', () => {
     const mock = await setup({ brain: { explain: brain } });
     await mock.explain('Patient name: Private Example', 'demo');
     expect(brain).not.toHaveBeenCalled();
-    await mock.explain('Show AI Scribe', 'demo');
+    await mock.runWorkflow('demo');
     expect(mock.bridge.execute).not.toHaveBeenCalled();
     expect(mock.component.notice()).toContain('could not verify');
   });
@@ -376,7 +482,7 @@ describe('Auto Navigator public integration', () => {
     const button = foreign.createElement('button');
     foreign.body.append(button);
     mock.bridge.getControl.mockReturnValue(button);
-    await mock.explain('Where is AI Scribe?', 'demo');
+    await mock.runWorkflow('demo');
     expect(mock.component.focus()).toBeNull();
     expect(mock.bridge.execute).not.toHaveBeenCalled();
     expect(mock.component.notice()).toContain('could not verify');
@@ -385,7 +491,7 @@ describe('Auto Navigator public integration', () => {
   it('pauses audio and resumes before executing the approved action', async () => {
     const mock = await setup();
     mock.playback.mockResolvedValueOnce();
-    const running = mock.explain('Generate clinical notes', 'demo');
+    const running = mock.runWorkflow('demo');
     await vi.waitFor(() => expect(mock.playback).toHaveBeenCalledTimes(1));
     mock.component.togglePause();
     expect(mock.pauseMedia).toHaveBeenCalledOnce();
@@ -408,7 +514,7 @@ describe('Auto Navigator public integration', () => {
       explanation: 'The sample is ready for review.',
     });
     const mock = await setup({ brain: { explain, observe } });
-    await mock.explain('Generate clinical notes', 'demo');
+    await mock.runWorkflow('demo');
     expect(observe).toHaveBeenCalledOnce();
     expect(observe).toHaveBeenCalledWith(
       {
@@ -423,33 +529,5 @@ describe('Auto Navigator public integration', () => {
     expect(mock.bridge.waitForCompletion.mock.invocationCallOrder[0]).toBeLessThan(
       observe.mock.invocationCallOrder[0],
     );
-  });
-
-  it('requires microphone confirmation and releases tracks granted after Stop', async () => {
-    const transcribe = vi.fn<NavigatorSpeechInputProvider['transcribe']>();
-    const { component } = await setup({ speechInput: { transcribe } });
-    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    let grant!: (stream: MediaStream) => void;
-    const capture = vi.fn(() => new Promise<MediaStream>((resolve) => (grant = resolve)));
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: capture },
-    });
-    try {
-      await component.recordQuestion(true);
-      expect(capture).not.toHaveBeenCalled();
-      component.requestMicrophone();
-      const recording = component.recordQuestion(true);
-      expect(capture).toHaveBeenCalledOnce();
-      component.stop();
-      const track = { stop: vi.fn() };
-      grant({ getTracks: () => [track] } as unknown as MediaStream);
-      await recording;
-      expect(track.stop).toHaveBeenCalledOnce();
-      expect(transcribe).not.toHaveBeenCalled();
-    } finally {
-      if (original) Object.defineProperty(navigator, 'mediaDevices', original);
-      else Reflect.deleteProperty(navigator, 'mediaDevices');
-    }
   });
 });
