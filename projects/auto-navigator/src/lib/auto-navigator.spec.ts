@@ -254,7 +254,10 @@ describe('Auto Navigator public integration', () => {
       fixture.detectChanges();
       expect(root.querySelector('.anv-request-screen strong')?.textContent).toBe('Home');
     });
-    expect(root.querySelector('.anv-launcher')?.textContent).toContain('Open help');
+    const launcher = root.querySelector('.anv-launcher');
+    expect(launcher?.getAttribute('aria-label')).toBe('Open help');
+    expect(launcher?.textContent?.trim()).toBe('');
+    expect(launcher?.querySelector('.anv-badge svg')).toBeTruthy();
     expect(root.querySelector('.anv-request h2')?.textContent).toBe('Host Navigator');
     expect(root.querySelector('label[for="anv-request"]')?.textContent?.trim()).toBe(
       'Your question',
@@ -368,11 +371,10 @@ describe('Auto Navigator public integration', () => {
     );
     expect(root.querySelectorAll('form button[type=submit]')).toHaveLength(1);
     expect(root.querySelector('.anv-toolbar')).toBeNull();
-    expect(
-      root
-        .querySelector<HTMLElement>('.anv-navigator')
-        ?.style.getPropertyValue('--anv-brand-primary'),
-    ).toBe('#1C75BC');
+    const host = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.anv-navigator')).toBeNull();
+    expect(host.style.getPropertyValue('--anv-brand-primary')).toBe('#1C75BC');
+    expect(host.lang).toBe('en-US');
   });
 
   for (const mode of ['demo', 'guide'] as const) {
@@ -458,6 +460,18 @@ describe('Auto Navigator public integration', () => {
     expect(mock.component.focus()).toBeNull();
   });
 
+  it('stops immediately when the host handles sessionStarted by stopping the session', async () => {
+    const mock = await setup();
+    mock.component.sessionStarted.subscribe(() => mock.component.stop());
+    await mock.runWorkflow('demo');
+    expect(mock.bridge.cancel).toHaveBeenCalledOnce();
+    expect(mock.bridge.navigate).not.toHaveBeenCalled();
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+    expect(mock.voice).not.toHaveBeenCalled();
+    expect(mock.component.narration()).toBe('');
+    expect(mock.component.feedback()).toBe(false);
+  });
+
   it('blocks sensitive input and provider-proposed actions outside the approved workflow', async () => {
     const brain = vi.fn<NavigatorBrainProvider['explain']>().mockResolvedValue({
       intent: 'workflow',
@@ -500,6 +514,19 @@ describe('Auto Navigator public integration', () => {
     mock.component.togglePause();
     await running;
     expect(mock.bridge.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('restarts interrupted narration even when Pause and Resume happen in the same turn', async () => {
+    const mock = await setup();
+    mock.playback.mockResolvedValueOnce();
+    const running = mock.runWorkflow('demo');
+    await vi.waitFor(() => expect(mock.playback).toHaveBeenCalledTimes(1));
+    mock.component.togglePause();
+    mock.component.togglePause();
+    await running;
+    const narrated = mock.voice.mock.calls.length;
+    expect(narrated).toBe(4);
+    expect(mock.bridge.execute).toHaveBeenCalledOnce();
   });
 
   it('returns approved context to the brain only after host verification', async () => {

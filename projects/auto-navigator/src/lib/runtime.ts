@@ -1,3 +1,5 @@
+import type { NavigatorStep } from './contracts';
+
 export function abortable<T>(operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -33,36 +35,37 @@ export async function bounded<T>(
 
 export function waitForTrustedAction(
   document: Document,
-  eventName: string,
+  eventName: NonNullable<NavigatorStep['guideEvent']>,
   control: () => HTMLElement | null,
   revision: () => number,
   active: () => boolean,
   signal: AbortSignal,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
-    const cancel = () => reject(signal.reason);
     if (signal.aborted) {
-      cancel();
+      reject(signal.reason);
       return;
     }
-    signal.addEventListener('abort', cancel, { once: true });
+    const cleanup = () => {
+      signal.removeEventListener('abort', cancel);
+      document.removeEventListener(eventName, listener, true);
+    };
+    const cancel = () => {
+      cleanup();
+      reject(signal.reason);
+    };
     const listener = (event: Event) => {
-      if (
-        !event.isTrusted ||
-        !active() ||
-        !event.target ||
-        !control()?.contains(event.target as Node)
-      )
-        return;
+      if (!event.isTrusted || !event.target) return;
       try {
+        if (!active() || !control()?.contains(event.target as Node)) return;
         resolve(revision());
+        cleanup();
       } catch (error) {
+        cleanup();
         reject(error);
-      } finally {
-        signal.removeEventListener('abort', cancel);
-        document.removeEventListener(eventName, listener, true);
       }
     };
     document.addEventListener(eventName, listener, { signal, capture: true });
+    signal.addEventListener('abort', cancel, { once: true });
   });
 }

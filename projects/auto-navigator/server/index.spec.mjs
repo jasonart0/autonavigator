@@ -94,6 +94,27 @@ test('keeps explicit workflows separate and reports rejected keys', async (conte
   await assert.rejects(() => client.explain(input), { code: 'NAVIGATOR_OPENAI_KEY_INVALID' });
 });
 
+test('accepts provider configuration from the host backend', async (context) => {
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-environment-key');
+  const requests = [];
+  context.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push(init);
+    return url.endsWith('/responses') ? decisionResponse() : new Response('sample MP3');
+  });
+  const client = createNavigatorOpenAI({
+    apiKey: 'fake-host-configured-key',
+    brainModel: 'host-brain',
+    speechModel: 'host-speech',
+    voice: 'host-voice',
+  });
+  await client.explain(input);
+  await client.speech('Open the form.');
+  assert.equal(requests[0].headers.Authorization, 'Bearer fake-host-configured-key');
+  assert.equal(JSON.parse(requests[0].body).model, 'host-brain');
+  assert.equal(JSON.parse(requests[1].body).model, 'host-speech');
+  assert.equal(JSON.parse(requests[1].body).voice, 'host-voice');
+});
+
 test('rejects a workflow or step order outside the host-approved input', async (context) => {
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-navigator-test-key');
   const mock = context.mock.method(globalThis, 'fetch', async () =>

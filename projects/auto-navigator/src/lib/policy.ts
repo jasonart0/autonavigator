@@ -85,11 +85,13 @@ export function approvedFeatures(
   knowledge: NavigatorKnowledge,
   bridge: NavigatorHostBridge,
 ): NavigatorFeature[] {
+  const counts = new Map<string, number>();
+  for (const { id } of knowledge.features) counts.set(id, (counts.get(id) ?? 0) + 1);
   return knowledge.features.filter(
     (feature) =>
       identifier.test(feature.id) &&
       permitted(bridge, feature.permission) &&
-      knowledge.features.filter((item) => item.id === feature.id).length === 1,
+      counts.get(feature.id) === 1,
   );
 }
 

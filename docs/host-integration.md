@@ -6,10 +6,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.3.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.0-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.3-ng19.0.tgz"
 ```
 
 Add `AutoNavigatorComponent` to the standalone host layout's `imports` and mount one instance:
@@ -47,7 +47,7 @@ Use `branding` to customize the colors and logo. Navigator renders its UI in a s
 with private `anv-` classes. If a UI test locates internal Navigator elements, query inside
 `auto-navigator.shadowRoot`. Host controls registered in `NavigatorHostBridge` stay in the host DOM.
 
-Use `navigatorName` for the dialog title, `launcherLabel` for the launcher, `submitLabel` for the
+Use `navigatorName` for the dialog title, `launcherLabel` for the icon button's accessible name, `submitLabel` for the
 main submit button, and `textareaLabel` to show a label above the textarea. Omit `textareaLabel`
 to use the default accessible label with the compact layout.
 
@@ -165,7 +165,7 @@ backend's existing environment loader. Alternatively, set it in the backend Powe
 $env:AUTO_NAVIGATOR_OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Auto Navigator OpenAI API key' -AsSecureString)).Password
 ```
 
-The library reads only `AUTO_NAVIGATOR_OPENAI_API_KEY`. The browser adapters call the host's
+The optional server adapter defaults to `AUTO_NAVIGATOR_OPENAI_API_KEY`. The browser adapters call the host's
 same-origin routes and receive the decision JSON, MP3 audio, or a safe error code.
 
 On a Node 22+ backend, install the same Navigator package in the backend project, then import the
@@ -202,4 +202,7 @@ against the host's data policy before calling `speech`. Apply feature flags and 
 on the backend as well. The host bridge still owns navigation, confirmation, and writes.
 
 `AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL` optionally selects a structured-output model for this adapter.
+Hosts that manage provider settings in backend configuration can pass
+`{ apiKey, brainModel, speechModel, voice }` to `createNavigatorOpenAI`. Keep those settings on
+the backend. The Angular component also accepts other host-provided brain and voice adapters.
 By default, it uses `gpt-4.1-mini` for decisions and `gpt-4o-mini-tts` for narration.

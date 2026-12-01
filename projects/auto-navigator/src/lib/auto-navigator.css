@@ -1,12 +1,6 @@
 :host {
   display: inline-block;
   max-width: 100%;
-  font:
-    14px/1.45 system-ui,
-    sans-serif;
-  color: var(--anv-brand-dark, #1b3857);
-}
-.anv-navigator {
   --anv-primary: var(--anv-brand-primary, #306db7);
   --anv-dark: var(--anv-brand-dark, #1b3857);
   --anv-muted: #75899d;
@@ -50,29 +44,14 @@ input:focus-visible {
 }
 .anv-launcher {
   box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 15px;
-  width: 256px;
-  max-width: min(100%, calc(100vw - 24px));
-  min-height: 62px;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   margin: 0;
-  padding: 9px 12px 9px 9px;
-  border-color: #e8eef4;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 4px 16px #203c541c;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: normal;
-  text-align: start;
-  text-transform: none;
-  color-scheme: light;
-}
-.anv-launcher-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .anv-launcher-behind-modal {
   opacity: 0;
@@ -80,19 +59,6 @@ input:focus-visible {
 }
 .anv-launcher-hidden {
   visibility: hidden;
-}
-.anv-launcher-arrow {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  margin-inline-start: auto;
-  flex: none;
-  border-radius: 12px;
-  background: var(--anv-soft);
-  color: var(--anv-muted);
-  font-size: 21px;
-  font-weight: 400;
 }
 .anv-panel,
 .anv-caption,
@@ -150,9 +116,9 @@ input:focus-visible {
   display: grid;
   position: relative !important;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
   background: linear-gradient(
     145deg,
     color-mix(in srgb, var(--anv-primary), #69b3ff 32%),
@@ -166,8 +132,8 @@ input:focus-visible {
 }
 .anv-badge svg,
 .anv-explain svg {
-  width: 23px;
-  height: 23px;
+  width: 16px;
+  height: 16px;
   flex: none;
 }
 .anv-request-header .anv-badge {

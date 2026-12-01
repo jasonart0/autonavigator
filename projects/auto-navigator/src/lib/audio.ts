@@ -30,7 +30,14 @@ export function playAudio(
     const cancel = () => finish(signal.reason);
     const play = () => {
       if (settled || signal.aborted) return;
-      void player.play().then(
+      let playback: Promise<void>;
+      try {
+        playback = player.play();
+      } catch (error) {
+        finish(error);
+        return;
+      }
+      void playback.then(
         () => {
           if (!settled && !signal.aborted) speaking();
         },

@@ -18,5 +18,12 @@ export interface NavigatorOpenAI {
   speech(approvedText: string, signal?: AbortSignal): Promise<Response>;
 }
 
-/** Node backend only. Reads AUTO_NAVIGATOR_OPENAI_API_KEY, with no fallback to a shared key. */
-export function createNavigatorOpenAI(): NavigatorOpenAI;
+export interface NavigatorOpenAIOptions {
+  apiKey?: string;
+  brainModel?: string;
+  speechModel?: string;
+  voice?: string;
+}
+
+/** Node backend only. Defaults to the dedicated Navigator environment configuration. */
+export function createNavigatorOpenAI(options?: NavigatorOpenAIOptions): NavigatorOpenAI;

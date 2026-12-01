@@ -92,17 +92,20 @@ export class NavigatorOpenAIError extends Error {
 }
 
 /** Creates an OpenAI client exclusively for the host's authenticated Navigator routes. */
-export function createNavigatorOpenAI() {
+export function createNavigatorOpenAI(options = {}) {
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     throw new Error('The Auto Navigator OpenAI adapter must run on the backend.');
   }
-  const apiKey = env['AUTO_NAVIGATOR_OPENAI_API_KEY']?.trim();
+  const apiKey = (options.apiKey ?? env['AUTO_NAVIGATOR_OPENAI_API_KEY'])?.trim();
   if (!apiKey)
     throw new NavigatorOpenAIError(
       'NAVIGATOR_OPENAI_KEY_MISSING',
       'AUTO_NAVIGATOR_OPENAI_API_KEY is missing from the backend.',
     );
-  const brainModel = env['AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL']?.trim() || 'gpt-4.1-mini';
+  const brainModel =
+    (options.brainModel ?? env['AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL'])?.trim() || 'gpt-4.1-mini';
+  const speechModel = options.speechModel?.trim() || 'gpt-4o-mini-tts';
+  const voice = options.voice?.trim() || 'coral';
 
   async function post(endpoint, payload, timeoutMs, signal) {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -184,8 +187,8 @@ export function createNavigatorOpenAI() {
       const response = await post(
         'audio/speech',
         {
-          model: 'gpt-4o-mini-tts',
-          voice: 'coral',
+          model: speechModel,
+          voice,
           input: boundedText(approvedText, 2500),
           response_format: 'mp3',
         },

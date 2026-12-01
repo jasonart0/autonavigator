@@ -7,6 +7,8 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "node --test projects/auto-navigator/server/index.spec.mjs && ng test",
+    "test:browser": "ng build auto-navigator && node tools/browser-smoke/run.mjs",
+    "preview": "ng build auto-navigator && node tools/browser-smoke/serve.mjs",
     "pack:local": "ng build auto-navigator && npm pack ./dist/auto-navigator --pack-destination ./dist",
     "pack:angular19": "npm --prefix tools/angular19 run pack"
   },
@@ -16,9 +18,7 @@
     "@angular/common": "^21.2.0",
     "@angular/compiler": "^21.2.0",
     "@angular/core": "^21.2.0",
-    "@angular/forms": "^21.2.0",
     "@angular/platform-browser": "^21.2.0",
-    "@angular/router": "^21.2.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

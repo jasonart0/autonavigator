@@ -14,306 +14,296 @@
   </svg>
 </ng-template>
 
-<div
-  class="anv-navigator"
-  [attr.lang]="locale"
-  [style.--anv-brand-primary]="primary"
-  [style.--anv-brand-dark]="dark"
+<button
+  class="anv-launcher"
+  [class.anv-launcher-behind-modal]="modal()"
+  [class.anv-launcher-hidden]="!!session()"
+  type="button"
+  (click)="open()"
+  [disabled]="!available() || !!session()"
+  [attr.aria-label]="launcherLabel"
+  aria-haspopup="dialog"
+  [attr.aria-expanded]="modal()"
 >
-  <button
-    class="anv-launcher"
-    [class.anv-launcher-behind-modal]="modal()"
-    [class.anv-launcher-hidden]="!!session()"
-    type="button"
-    (click)="open()"
-    [disabled]="!available() || !!session()"
-    aria-haspopup="dialog"
-    [attr.aria-expanded]="modal()"
-  >
-    <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
-    <span class="anv-launcher-label">{{ launcherLabel }}</span>
-    <span class="anv-launcher-arrow" aria-hidden="true">→</span>
-  </button>
+  <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
+</button>
 
-  @if (modal()) {
-    <dialog
-      #requestDialog
-      class="anv-panel anv-request"
-      aria-labelledby="anv-request-title"
-      aria-describedby="anv-request-description"
-      (cancel)="$event.preventDefault(); close()"
-    >
-      <button class="anv-close" type="button" aria-label="Close Navigator" (click)="close()">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          aria-hidden="true"
-        >
-          <path d="m6 6 12 12M18 6 6 18" />
+@if (modal()) {
+  <dialog
+    #requestDialog
+    class="anv-panel anv-request"
+    aria-labelledby="anv-request-title"
+    aria-describedby="anv-request-description"
+    (cancel)="$event.preventDefault(); close()"
+  >
+    <button class="anv-close" type="button" aria-label="Close Navigator" (click)="close()">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        aria-hidden="true"
+      >
+        <path d="m6 6 12 12M18 6 6 18" />
+      </svg>
+    </button>
+    <div class="anv-request-header">
+      @if (logo) {
+        <img class="anv-request-logo" [src]="logo" alt="" width="45" height="45" />
+      } @else {
+        <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
+      }
+      <span class="anv-eyebrow">Auto Navigator</span>
+      <h2 id="anv-request-title">{{ title }}</h2>
+      <p id="anv-request-description" class="anv-request-subtitle">{{ subtitle }}</p>
+    </div>
+    <form (submit)="$event.preventDefault(); explain()">
+      <label
+        class="anv-request-label"
+        [class.anv-visually-hidden]="!customTextareaLabel"
+        for="anv-request"
+      >
+        {{ customTextareaLabel || 'What can I help you with?' }}
+      </label>
+      <textarea
+        id="anv-request"
+        #request
+        [value]="prompt()"
+        (input)="prompt.set(request.value)"
+        (keydown)="submitRequestShortcut($event)"
+        [placeholder]="placeholder"
+        maxlength="500"
+        rows="4"
+        autofocus
+      ></textarea>
+      @if (notice()) {
+        <p class="anv-notice" role="status">{{ notice() }}</p>
+      }
+      <div class="anv-request-footer">
+        <kbd title="Ctrl or Command + Enter">⌘ Enter</kbd>
+        <button class="anv-primary anv-explain" type="submit" [disabled]="!canExplain()">
+          <ng-container [ngTemplateOutlet]="sparkles" /> {{ submitLabel }}
+        </button>
+      </div>
+    </form>
+    @if (requestContext(); as context) {
+      @if (context.screen || context.features.length || context.controls.length) {
+        <details class="anv-request-context">
+          <summary>Browse app features</summary>
+          @if (context.screen) {
+            <p class="anv-request-screen">
+              Current screen <strong>{{ context.screen }}</strong>
+            </p>
+          }
+          @if (context.features.length) {
+            <h3>Available features</h3>
+            @for (feature of context.features; track feature.id) {
+              <details class="anv-feature-details">
+                <summary>{{ feature.label }}</summary>
+                @if (feature.description) {
+                  <p>{{ feature.description }}</p>
+                }
+                @if (feature.benefit) {
+                  <p>{{ feature.benefit }}</p>
+                }
+                <button type="button" (click)="prompt.set('What is ' + feature.label + '?')">
+                  Ask about {{ feature.label }}
+                </button>
+                @for (workflow of feature.workflows; track workflow.id) {
+                  <details class="anv-workflow-details">
+                    <summary>{{ workflow.label }}</summary>
+                    @if (workflow.description) {
+                      <p>{{ workflow.description }}</p>
+                    }
+                    <ol>
+                      @for (step of workflow.steps; track step.id) {
+                        <li>{{ step.instruction }}</li>
+                      }
+                    </ol>
+                    @if (workflow.expectedResult) {
+                      <p><strong>Expected result</strong> {{ workflow.expectedResult }}</p>
+                    }
+                    <div class="anv-actions">
+                      <button
+                        type="button"
+                        (click)="startWorkflow(feature.id, workflow.id, 'guide')"
+                      >
+                        Start guide
+                      </button>
+                      @if (workflow.canRun) {
+                        <button
+                          class="anv-primary"
+                          type="button"
+                          (click)="startWorkflow(feature.id, workflow.id, 'demo')"
+                        >
+                          Run workflow
+                        </button>
+                      }
+                    </div>
+                  </details>
+                }
+              </details>
+            }
+          }
+          @if (context.controls.length) {
+            <h3>Controls on this screen</h3>
+            <ul class="anv-request-options">
+              @for (control of context.controls; track control.id) {
+                <li>
+                  @if (control.question; as question) {
+                    <button type="button" (click)="prompt.set(question)">
+                      {{ control.label }}
+                    </button>
+                  } @else {
+                    <span>{{ control.label }}</span>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </details>
+      }
+    }
+  </dialog>
+}
+
+@if (session()) {
+  @if (controlled()) {
+    <div class="anv-shield" aria-hidden="true"></div>
+  }
+  @if (focus(); as target) {
+    <div
+      class="anv-highlight"
+      aria-hidden="true"
+      [style.left.px]="target.x"
+      [style.top.px]="target.y"
+      [style.width.px]="target.width"
+      [style.height.px]="target.height"
+    ></div>
+    @if (controlled()) {
+      <span
+        class="anv-cursor"
+        aria-hidden="true"
+        [style.left.px]="target.x + target.width / 2"
+        [style.top.px]="target.y + target.height / 2"
+        >➤</span
+      >
+    }
+  }
+  <section class="anv-toolbar" aria-label="Navigator session controls">
+    <span class="anv-badge anv-toolbar-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
+    <span class="anv-wave" aria-hidden="true"
+      ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+    ></span>
+    <span class="anv-status" role="status">
+      {{ sessionStatus() }}
+      @if (progress()) {
+        <span class="anv-toolbar-progress">{{ progress() }}</span>
+      } @else {
+        <span class="anv-status-dots" aria-hidden="true">···</span>
+      }
+    </span>
+    <div class="anv-toolbar-controls">
+      <span class="anv-toolbar-icon anv-mic-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <rect x="9" y="3" width="6" height="12" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
+        </svg>
+      </span>
+      <button
+        class="anv-toolbar-icon"
+        type="button"
+        (click)="speaker()"
+        [disabled]="!hasVoice"
+        [attr.aria-pressed]="muted()"
+        [attr.aria-label]="
+          audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
+        "
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l4 4V5L8 9H4Z" />
+          @if (muted() || !hasVoice) {
+            <path d="m16 10 4 4m0-4-4 4" />
+          } @else {
+            <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
+          }
         </svg>
       </button>
-      <div class="anv-request-header">
-        @if (logo) {
-          <img class="anv-request-logo" [src]="logo" alt="" width="45" height="45" />
-        } @else {
-          <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
-        }
-        <span class="anv-eyebrow">Auto Navigator</span>
-        <h2 id="anv-request-title">{{ title }}</h2>
-        <p id="anv-request-description" class="anv-request-subtitle">{{ subtitle }}</p>
-      </div>
-      <form (submit)="$event.preventDefault(); explain()">
-        <label
-          class="anv-request-label"
-          [class.anv-visually-hidden]="!customTextareaLabel"
-          for="anv-request"
-        >
-          {{ customTextareaLabel || 'What can I help you with?' }}
-        </label>
-        <textarea
-          id="anv-request"
-          #request
-          [value]="prompt()"
-          (input)="prompt.set(request.value)"
-          (keydown)="submitRequestShortcut($event)"
-          [placeholder]="placeholder"
-          maxlength="500"
-          rows="4"
-          autofocus
-        ></textarea>
-        @if (notice()) {
-          <p class="anv-notice" role="status">{{ notice() }}</p>
-        }
-        <div class="anv-request-footer">
-          <kbd title="Ctrl or Command + Enter">⌘ Enter</kbd>
-          <button class="anv-primary anv-explain" type="submit" [disabled]="!canExplain()">
-            <ng-container [ngTemplateOutlet]="sparkles" /> {{ submitLabel }}
-          </button>
-        </div>
-      </form>
-      @if (requestContext(); as context) {
-        @if (context.screen || context.features.length || context.controls.length) {
-          <details class="anv-request-context">
-            <summary>Browse app features</summary>
-            @if (context.screen) {
-              <p class="anv-request-screen">
-                Current screen <strong>{{ context.screen }}</strong>
-              </p>
-            }
-            @if (context.features.length) {
-              <h3>Available features</h3>
-              @for (feature of context.features; track feature.id) {
-                <details class="anv-feature-details">
-                  <summary>{{ feature.label }}</summary>
-                  @if (feature.description) {
-                    <p>{{ feature.description }}</p>
-                  }
-                  @if (feature.benefit) {
-                    <p>{{ feature.benefit }}</p>
-                  }
-                  <button type="button" (click)="prompt.set('What is ' + feature.label + '?')">
-                    Ask about {{ feature.label }}
-                  </button>
-                  @for (workflow of feature.workflows; track workflow.id) {
-                    <details class="anv-workflow-details">
-                      <summary>{{ workflow.label }}</summary>
-                      @if (workflow.description) {
-                        <p>{{ workflow.description }}</p>
-                      }
-                      <ol>
-                        @for (step of workflow.steps; track step.id) {
-                          <li>{{ step.instruction }}</li>
-                        }
-                      </ol>
-                      @if (workflow.expectedResult) {
-                        <p><strong>Expected result</strong> {{ workflow.expectedResult }}</p>
-                      }
-                      <div class="anv-actions">
-                        <button
-                          type="button"
-                          (click)="startWorkflow(feature.id, workflow.id, 'guide')"
-                        >
-                          Start guide
-                        </button>
-                        @if (workflow.canRun) {
-                          <button
-                            class="anv-primary"
-                            type="button"
-                            (click)="startWorkflow(feature.id, workflow.id, 'demo')"
-                          >
-                            Run workflow
-                          </button>
-                        }
-                      </div>
-                    </details>
-                  }
-                </details>
-              }
-            }
-            @if (context.controls.length) {
-              <h3>Controls on this screen</h3>
-              <ul class="anv-request-options">
-                @for (control of context.controls; track control.id) {
-                  <li>
-                    @if (control.question; as question) {
-                      <button type="button" (click)="prompt.set(question)">
-                        {{ control.label }}
-                      </button>
-                    } @else {
-                      <span>{{ control.label }}</span>
-                    }
-                  </li>
-                }
-              </ul>
-            }
-          </details>
-        }
+      <button
+        class="anv-toolbar-icon"
+        type="button"
+        [attr.aria-label]="paused() ? 'Resume' : 'Pause'"
+        (click)="togglePause()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          @if (paused()) {
+            <path d="m9 5 11 7-11 7V5Z" />
+          } @else {
+            <path d="M9 5v14m6-14v14" />
+          }
+        </svg>
+      </button>
+      <button class="anv-toolbar-icon anv-stop" type="button" aria-label="Stop" (click)="stop()">
+        <span aria-hidden="true"></span>
+      </button>
+    </div>
+  </section>
+  @if (narration() || voiceNotice() || followUp()) {
+    <section class="anv-caption" aria-label="Navigator explanation">
+      @if (hasVoice) {
+        <small>AI-generated voice</small>
       }
-    </dialog>
-  }
-
-  @if (session()) {
-    @if (controlled()) {
-      <div class="anv-shield" aria-hidden="true"></div>
-    }
-    @if (focus(); as target) {
-      <div
-        class="anv-highlight"
-        aria-hidden="true"
-        [style.left.px]="target.x"
-        [style.top.px]="target.y"
-        [style.width.px]="target.width"
-        [style.height.px]="target.height"
-      ></div>
-      @if (controlled()) {
-        <span
-          class="anv-cursor"
-          aria-hidden="true"
-          [style.left.px]="target.x + target.width / 2"
-          [style.top.px]="target.y + target.height / 2"
-          >➤</span
-        >
-      }
-    }
-    <section class="anv-toolbar" aria-label="Navigator session controls">
-      <span class="anv-badge anv-toolbar-badge"
-        ><ng-container [ngTemplateOutlet]="sparkles"
-      /></span>
-      <span class="anv-wave" aria-hidden="true"
-        ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
-      ></span>
-      <span class="anv-status" role="status">
-        {{ sessionStatus() }}
-        @if (progress()) {
-          <span class="anv-toolbar-progress">{{ progress() }}</span>
-        } @else {
-          <span class="anv-status-dots" aria-hidden="true">···</span>
-        }
-      </span>
-      <div class="anv-toolbar-controls">
-        <span class="anv-toolbar-icon anv-mic-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <rect x="9" y="3" width="6" height="12" rx="3" />
-            <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
-          </svg>
-        </span>
-        <button
-          class="anv-toolbar-icon"
-          type="button"
-          (click)="speaker()"
-          [disabled]="!hasVoice"
-          [attr.aria-pressed]="muted()"
-          [attr.aria-label]="
-            audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
-          "
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 9v6h4l4 4V5L8 9H4Z" />
-            @if (muted() || !hasVoice) {
-              <path d="m16 10 4 4m0-4-4 4" />
-            } @else {
-              <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
-            }
-          </svg>
-        </button>
-        <button
-          class="anv-toolbar-icon"
-          type="button"
-          [attr.aria-label]="paused() ? 'Resume' : 'Pause'"
-          (click)="togglePause()"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            @if (paused()) {
-              <path d="m9 5 11 7-11 7V5Z" />
-            } @else {
-              <path d="M9 5v14m6-14v14" />
-            }
-          </svg>
-        </button>
-        <button class="anv-toolbar-icon anv-stop" type="button" aria-label="Stop" (click)="stop()">
-          <span aria-hidden="true"></span>
-        </button>
-      </div>
-    </section>
-    @if (narration() || voiceNotice() || followUp()) {
-      <section class="anv-caption" aria-label="Navigator explanation">
-        @if (hasVoice) {
-          <small>AI-generated voice</small>
-        }
-        @if (narration()) {
-          <p aria-live="polite">{{ narration() }}</p>
-        }
-        @if (voiceNotice()) {
-          <p class="anv-notice" role="status">{{ voiceNotice() }}</p>
-        }
-        @if (followUp()) {
-          <form (submit)="$event.preventDefault(); submitFollowUp()">
-            <input
-              #question
-              aria-label="Follow-up question"
-              [value]="prompt()"
-              (input)="prompt.set(question.value)"
-              maxlength="500"
-            />
-            <button type="submit" [disabled]="!canExplain()">Ask</button>
-          </form>
-        } @else {
-          <button type="button" (click)="askFollowUp()">Ask a follow-up</button>
-        }
-      </section>
-    }
-  }
-
-  @if (confirmation()) {
-    <section class="anv-panel anv-confirm" role="alertdialog" aria-label="Confirm host action">
-      <h2>Confirm this action</h2>
-      <p>{{ confirmation() }}</p>
-      <div class="anv-actions">
-        <button type="button" (click)="confirm(false)">Cancel</button>
-        <button type="button" class="anv-primary" (click)="confirm(true)" [disabled]="paused()">
-          Continue
-        </button>
-      </div>
-    </section>
-  }
-  @if (feedback()) {
-    <section class="anv-panel anv-feedback" role="dialog" aria-label="Explanation feedback">
-      <h2>Was this explanation helpful?</h2>
       @if (narration()) {
-        <p>{{ narration() }}</p>
+        <p aria-live="polite">{{ narration() }}</p>
       }
       @if (voiceNotice()) {
-        <p class="anv-notice">{{ voiceNotice() }}</p>
+        <p class="anv-notice" role="status">{{ voiceNotice() }}</p>
       }
-      <div class="anv-actions">
-        <button type="button" class="anv-primary" (click)="markHelpful()">Yes, Helpful</button>
-        @if (canReplay()) {
-          <button type="button" (click)="replay()">Replay</button>
-        }
-        <button type="button" (click)="close()">Close</button>
-      </div>
+      @if (followUp()) {
+        <form (submit)="$event.preventDefault(); submitFollowUp()">
+          <input
+            #question
+            aria-label="Follow-up question"
+            [value]="prompt()"
+            (input)="prompt.set(question.value)"
+            maxlength="500"
+          />
+          <button type="submit" [disabled]="!canExplain()">Ask</button>
+        </form>
+      } @else {
+        <button type="button" (click)="askFollowUp()">Ask a follow-up</button>
+      }
     </section>
   }
-</div>
+}
+
+@if (confirmation()) {
+  <section class="anv-panel anv-confirm" role="alertdialog" aria-label="Confirm host action">
+    <h2>Confirm this action</h2>
+    <p>{{ confirmation() }}</p>
+    <div class="anv-actions">
+      <button type="button" (click)="confirm(false)">Cancel</button>
+      <button type="button" class="anv-primary" (click)="confirm(true)" [disabled]="paused()">
+        Continue
+      </button>
+    </div>
+  </section>
+}
+@if (feedback()) {
+  <section class="anv-panel anv-feedback" role="dialog" aria-label="Explanation feedback">
+    <h2>Was this explanation helpful?</h2>
+    @if (narration()) {
+      <p>{{ narration() }}</p>
+    }
+    @if (voiceNotice()) {
+      <p class="anv-notice">{{ voiceNotice() }}</p>
+    }
+    <div class="anv-actions">
+      <button type="button" class="anv-primary" (click)="markHelpful()">Yes, Helpful</button>
+      @if (canReplay()) {
+        <button type="button" (click)="replay()">Replay</button>
+      }
+      <button type="button" (click)="close()">Close</button>
+    </div>
+  </section>
+}
