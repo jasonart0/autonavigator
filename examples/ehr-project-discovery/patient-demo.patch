@@ -1,0 +1,26 @@
+diff --git a/src/app/nav-main/nav-main.component.html b/src/app/nav-main/nav-main.component.html
+--- a/src/app/nav-main/nav-main.component.html
++++ b/src/app/nav-main/nav-main.component.html
+@@ -24,4 +24,4 @@
+     <li [ngbNavItem]="'patient-tab-main'">
+-      <a ngbNavLink>
++      <a ngbNavLink data-ehr-navigator="patient-tab">
+         <i class="fas fa-hospital-user"></i> <span>Find/Open Patient</span>
+       </a>
+diff --git a/src/app/ehr-modules/patient/patient-search/patient-search.component.html b/src/app/ehr-modules/patient/patient-search/patient-search.component.html
+--- a/src/app/ehr-modules/patient/patient-search/patient-search.component.html
++++ b/src/app/ehr-modules/patient/patient-search/patient-search.component.html
+@@ -155,4 +155,4 @@
+       <button type="button" [disabled]="!this.lookupList.UserRights.patient_edit" class="btn btn-info btn-sm mx-2"
+-        (click)="OnCreatePatient()" type="button">
++        (click)="OnCreatePatient()" data-ehr-navigator="create-patient">
+         <i class="fas fa-user-plus me-1"></i> Create Patient
+       </button>
+diff --git a/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html b/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html
+--- a/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html
++++ b/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html
+@@ -34,3 +34,4 @@
+       <form [formGroup]="patInfoFormGroup" (keydown.enter)="$event.preventDefault()"
++        [attr.data-ehr-navigator]="addEditOperation === 'add' && callingFrom === 'patient_search' ? 'new-patient' : null"
+         class="d-flex flex-column flex-grow-1">
+         @if (lstErrors!=undefined && lstErrors.length>0) {

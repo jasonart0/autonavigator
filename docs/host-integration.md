@@ -6,10 +6,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.4.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.0-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.4-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -151,6 +151,48 @@ Use one `AUTO_NAVIGATOR_OPENAI_API_KEY` in the backend's existing environment fo
 OpenAI narration, and optional OpenAI transcription. In a text-only deployment, omit
 `approveNarration` and set frontend `providers: { voice: undefined }`. Set `voiceInput: true` only
 after wiring authorized transcription. This integration requires no Deepgram credentials.
+
+### Maximus EHR localhost example
+
+The [EHR example](../examples/ehr-project-discovery) replaces the former Patient Search
+catalogue with automatic source discovery. It keeps the EHR bearer/device headers and
+uses the EHR's own rights endpoint. Signed-in users can ask about every entry in the static
+discovery index. The example forwards matched feature labels and the question's intent.
+The Add Patient demo requires the EHR's patient-edit right to open the blank New Patient form.
+It narrates the Patient tab, Create Patient button, and form, with the current narration in a
+tooltip beside the demo cursor and in captions at the bottom center. The demo leaves form values blank.
+
+From the Auto Navigator workspace, copy the wrapper, `patient-demo.ts`, and `patient-demo.json`
+to `D:\EHR-Fork-Navigator\src\app\navigator\`
+and copy `handler.mjs`, `local.mjs`, and `proxy.json` to
+`D:\EHR-Fork-Navigator\tools\navigator\`. Apply the [header patch](../examples/ehr-project-discovery/header.patch)
+with `git apply "D:\auto navigator\examples\ehr-project-discovery\header.patch"` from the EHR
+project root. If the header has moved, add
+`import { EhrNavigatorComponent } from '../navigator/ehr-navigator.component';` to
+`header-main.component.ts`, append it to that component's Angular `imports`, and mount
+`<li class="nav-item"><ehr-navigator /></li>` in the right-side header, just before the
+user profile dropdown.
+Apply [patient-demo.patch](../examples/ehr-project-discovery/patient-demo.patch) from the same
+host root to register the demo's patient tab, Create Patient button, and New Patient form.
+
+Before copying the files, install the package matching the EHR app's Angular version from the
+commands at the top of this guide. Do not install both compatibility tarballs in one host app.
+
+The EHR runner uses the private library-workspace file
+`D:\auto navigator\.local\navigator\.env` by default. Run the following in the host folder:
+
+```powershell
+node.exe .\tools\navigator\local.mjs
+```
+
+Open `https://localhost:4361/` and use an authorized test account and synthetic questions.
+Select **Start voice call** and grant microphone permission to ask questions hands-free.
+The call records one turn at a time, detects when you finish speaking, plays the reply, and
+listens again. Select **Speak** during a reply to interrupt it and cancel any remaining steps
+in that reply's walkthrough. **End call** stops the mic and ends the current walkthrough.
+The speaker defaults to on, with a mute button. The example uses the same OpenAI
+key for explanation, speech and transcription. Keep this microphone wiring local to approved
+test contexts. Validate the example against your live EHR auth contract before enabling it elsewhere.
 
 ## Explain and narrate a demo
 

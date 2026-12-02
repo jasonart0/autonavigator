@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { NavigatorMicrophone } from './microphone';
 import {
   AutoNavigatorComponent,
   extendNavigatorKnowledge,
@@ -60,6 +61,7 @@ async function setup(
     brain?: NavigatorBrainProvider | false;
     completion?: boolean;
     voiceFailure?: boolean;
+    voiceCall?: boolean;
     sensitive?: boolean;
     catalogue?: NavigatorKnowledge;
     defaultMode?: NavigatorMode;
@@ -152,9 +154,12 @@ async function setup(
         locale: 'en-US',
         branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
         hostBridge: bridge,
+        voiceInput: options.voiceCall,
+        voiceCall: options.voiceCall,
         providers: {
           brain,
           voice: { synthesize: voice },
+          transcription: options.voiceCall ? { transcribe: async () => '' } : undefined,
         },
         ...options.display,
       }),
@@ -347,6 +352,10 @@ describe('Auto Navigator public integration', () => {
         root.querySelector<HTMLButtonElement>('.anv-workflow-details .anv-primary')!.click();
       }
       await vi.waitFor(() => expect(component.confirmation()).toBe('Save this lead?'));
+      fixture.detectChanges();
+      const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+      expect(root.querySelector('.anv-cursor-tooltip')?.textContent?.trim()).toBe(component.narration());
+      expect(root.querySelector('.anv-caption p')?.textContent?.trim()).toBe(component.narration());
       expect(bridge.execute).toHaveBeenCalledTimes(1);
       expect(bridge.execute).toHaveBeenNthCalledWith(
         1,
@@ -381,6 +390,35 @@ describe('Auto Navigator public integration', () => {
     expect(root.querySelector('.anv-navigator')).toBeNull();
     expect(host.style.getPropertyValue('--anv-brand-primary')).toBe('#1C75BC');
     expect(host.lang).toBe('en-US');
+  });
+
+  it('accepts a voice turn, narrates it, listens again, and ends the call', async () => {
+    const close = vi.fn(async () => {});
+    vi.stubGlobal('AudioContext', class {
+      resume = async () => {};
+      close = close;
+    });
+    const listen = vi.spyOn(NavigatorMicrophone.prototype, 'toggle');
+    let finishListening!: () => void;
+    listen.mockResolvedValueOnce('Explain AI Scribe').mockImplementationOnce(
+      () => new Promise((resolve) => { finishListening = () => resolve(undefined); }),
+    );
+    const { fixture, component, voice, bridge } = await setup({ voiceCall: true });
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    try {
+      component.open();
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('.anv-request .anv-call-button')!.click();
+      await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
+      expect(voice).toHaveBeenCalled();
+      expect(bridge.execute).not.toHaveBeenCalled();
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('.anv-call-toolbar button')!.click();
+      expect(close).toHaveBeenCalledOnce();
+      finishListening();
+    } finally {
+      listen.mockRestore();
+    }
   });
 
   it('narrates the intro, explanation, approved read-only demo, and closing in order', async () => {

@@ -61,6 +61,11 @@ export class AutoNavigatorComponent implements OnDestroy {
   private readonly providers = this.config?.providers;
   protected readonly hasVoice = !!this.providers?.voice;
   protected readonly hasMicrophone = !!(this.config?.voiceInput && this.providers?.transcription);
+  protected readonly canCall = !!(
+    this.config?.voiceCall && this.hasMicrophone && this.hasVoice && this.providers?.brain
+  );
+  protected readonly voiceCall = signal(false);
+  private callAudio?: AudioContext;
   protected readonly microphone = new NavigatorMicrophone();
   private readonly lifetime = new AbortController();
   private readonly unsubscribe?: () => void;
@@ -101,7 +106,9 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly followUp = signal(false);
   readonly audioReady = this.sessionNarration.audioReady;
   readonly progress = signal('');
-  readonly focus = signal<{ x: number; y: number; width: number; height: number } | null>(null);
+  readonly focus = signal<{
+    x: number; y: number; width: number; height: number; tooltipAbove: boolean;
+  } | null>(null);
   readonly controlled = signal(false);
   readonly available = signal(false);
   readonly markedHelpful = output<void>();
@@ -165,7 +172,8 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.document.addEventListener(
       'keydown',
       (event) => {
-        if (event.key !== 'Escape' || (!this.session() && !this.modal() && !this.feedback()))
+        if (event.key !== 'Escape' ||
+            (!this.session() && !this.modal() && !this.feedback() && !this.voiceCall()))
           return;
         event.preventDefault();
         this.close();
@@ -185,9 +193,69 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   close(): void {
     this.clearRequestContext();
+    this.endVoiceCall();
     this.stop();
     this.dismissRequest();
     this.feedback.set(false);
+  }
+
+  protected async startVoiceCall(): Promise<void> {
+    const provider = this.providers?.transcription;
+    if (!this.canCall || !provider || !this.host?.isAuthenticated() ||
+        this.voiceCall() || this.session()) return;
+    let audio: AudioContext;
+    try {
+      audio = new AudioContext();
+    } catch {
+      this.notice.set('Voice calls are unavailable in this browser.');
+      return;
+    }
+    this.microphone.cancel();
+    this.callAudio = audio;
+    this.voiceCall.set(true);
+    this.feedback.set(false);
+    this.notice.set('');
+    this.clearRequestContext();
+    this.dismissRequest();
+    try {
+      await audio.resume();
+      while (this.callAudio === audio && this.host.isAuthenticated()) {
+        const transcript = await this.microphone.toggle(provider, audio);
+        if (this.callAudio !== audio || !this.host.isAuthenticated()) return;
+        if (!transcript) {
+          this.open();
+          this.notice.set('The voice call ended after a quiet turn.');
+          return;
+        }
+        this.prompt.set(transcript);
+        await this.explain();
+        if (this.modal() || this.notice()) {
+          if (!this.modal()) this.modal.set(true);
+          return;
+        }
+      }
+    } catch {
+      if (this.callAudio === audio && this.host.isAuthenticated()) {
+        this.open();
+        this.notice.set('The voice call could not continue. You can call again or type a question.');
+      }
+    } finally {
+      if (this.callAudio === audio) this.endVoiceCall();
+    }
+  }
+
+  protected finishVoiceTurn(): void {
+    const provider = this.providers?.transcription;
+    if (provider && this.microphone.state() === 'recording') void this.microphone.toggle(provider);
+  }
+
+  protected endVoiceCall(): void {
+    const audio = this.callAudio;
+    if (!audio) return;
+    this.callAudio = undefined;
+    this.voiceCall.set(false);
+    this.stop();
+    void audio.close().catch(() => {});
   }
 
   protected async toggleMicrophone(): Promise<void> {
@@ -472,7 +540,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         }
       }
       this.stop();
-      this.feedback.set(true);
+      if (!this.voiceCall()) this.feedback.set(true);
     } catch {
       if (this.active(run))
         this.fail('The host could not verify this walkthrough. No further actions were taken.');
@@ -525,7 +593,10 @@ export class AutoNavigatorComponent implements OnDestroy {
   private position(): void {
     const rect = this.target && this.control(this.target)?.getBoundingClientRect();
     this.focus.set(
-      rect ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null,
+      rect ? {
+        x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+        tooltipAbove: rect.top + rect.height / 2 > (this.document.defaultView?.innerHeight ?? 0) / 2,
+      } : null,
     );
   }
 
@@ -731,6 +802,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       try {
         this.unsubscribeKnowledge?.();
       } finally {
+        this.endVoiceCall();
         this.stop();
       }
     }

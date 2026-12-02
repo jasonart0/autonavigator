@@ -42,10 +42,10 @@
 <button
   class="anv-launcher"
   [class.anv-launcher-behind-modal]="modal()"
-  [class.anv-launcher-hidden]="!!session()"
+  [class.anv-launcher-hidden]="!!session() || voiceCall()"
   type="button"
   (click)="open()"
-  [disabled]="!available() || !!session()"
+  [disabled]="!available() || !!session() || voiceCall()"
   [attr.aria-label]="launcherLabel"
   aria-haspopup="dialog"
   [attr.aria-expanded]="modal()"
@@ -107,6 +107,9 @@
       <div class="anv-request-footer">
         <ng-container [ngTemplateOutlet]="microphoneButton" />
         <ng-container [ngTemplateOutlet]="microphoneStatus" />
+        @if (canCall) {
+          <button type="button" class="anv-call-button" (click)="startVoiceCall()">Start voice call</button>
+        }
         <kbd title="Ctrl or Command + Enter">⌘ Enter</kbd>
         <button class="anv-primary anv-explain" type="submit" [disabled]="!canExplain()">
           <ng-container [ngTemplateOutlet]="sparkles" /> {{ submitLabel }}
@@ -194,6 +197,19 @@
   </dialog>
 }
 
+@if (voiceCall() && !session() && !modal()) {
+  <section class="anv-toolbar anv-call-toolbar" aria-label="Navigator voice call">
+    <span role="status">
+      {{ microphone.state() === 'transcribing' ? 'Transcribing' :
+         microphone.state() === 'recording' ? 'Listening' : 'Connecting microphone' }}
+    </span>
+    @if (microphone.state() === 'recording') {
+      <button type="button" class="anv-call-button" (click)="finishVoiceTurn()">Finish speaking</button>
+    }
+    <button type="button" class="anv-call-button" (click)="endVoiceCall()">End call</button>
+  </section>
+}
+
 @if (session()) {
   @if (controlled()) {
     <div class="anv-shield" aria-hidden="true"></div>
@@ -213,8 +229,13 @@
         aria-hidden="true"
         [style.left.px]="target.x + target.width / 2"
         [style.top.px]="target.y + target.height / 2"
-        >➤</span
-      >
+        [style.--anv-cursor-x]="target.x + target.width / 2 + 'px'"
+        [class.anv-cursor-above]="target.tooltipAbove"
+      >➤
+        @if (narration(); as text) {
+          <span class="anv-cursor-tooltip">{{ text }}</span>
+        }
+      </span>
     }
   }
   <section class="anv-toolbar" aria-label="Navigator session controls">
@@ -231,7 +252,11 @@
       }
     </span>
     <div class="anv-toolbar-controls">
-      <ng-container [ngTemplateOutlet]="microphoneButton" />
+      @if (voiceCall()) {
+        <button type="button" class="anv-call-button" (click)="stop()">Speak</button>
+      } @else {
+        <ng-container [ngTemplateOutlet]="microphoneButton" />
+      }
       <button
         class="anv-toolbar-icon"
         type="button"
@@ -265,7 +290,9 @@
           }
         </svg>
       </button>
-      <button class="anv-toolbar-icon anv-stop" type="button" aria-label="Stop" (click)="stop()">
+      <button class="anv-toolbar-icon anv-stop" type="button"
+        [attr.aria-label]="voiceCall() ? 'End call' : 'Stop'"
+        (click)="voiceCall() ? endVoiceCall() : stop()">
         <span aria-hidden="true"></span>
       </button>
     </div>

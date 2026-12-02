@@ -192,6 +192,8 @@ export interface NavigatorConfig {
   apiEndpoint?: string;
   /** Requires an authorized transcription route and browser consent. */
   voiceInput?: boolean;
+  /** Enables an opt-in, hands-free voice conversation using the host voice providers. */
+  voiceCall?: boolean;
   /** Allow typed location questions to navigate to registered targets. */
   navigateOnLocation?: boolean;
   /** Maximum duration of one explanation or walkthrough. */

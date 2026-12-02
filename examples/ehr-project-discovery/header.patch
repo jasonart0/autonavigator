@@ -1,0 +1,27 @@
+diff --git a/src/app/header-main/header-main.component.ts b/src/app/header-main/header-main.component.ts
+--- a/src/app/header-main/header-main.component.ts
++++ b/src/app/header-main/header-main.component.ts
+@@ -37,4 +37,5 @@
+ import { SmsChatService } from '../services/messages/sms-chat.service';
+ import { SmsMessageCenterComponent } from '../ehr-modules/messages/sms-message-center/sms-message-center.component';
++import { EhrNavigatorComponent } from '../navigator/ehr-navigator.component';
+ 
+ @Component({
+@@ -41,5 +42,5 @@
+     selector: 'header-main',
+     templateUrl: './header-main.component.html',
+     styleUrls: ['./header-main.component.css'],
+-    imports: [NgbPopover, InlinePatientSearchComponent, UserStickyNotesComponent, SmsMessageCenterComponent],
++    imports: [NgbPopover, InlinePatientSearchComponent, UserStickyNotesComponent, SmsMessageCenterComponent, EhrNavigatorComponent],
+ })
+diff --git a/src/app/header-main/header-main.component.html b/src/app/header-main/header-main.component.html
+--- a/src/app/header-main/header-main.component.html
++++ b/src/app/header-main/header-main.component.html
+@@ -269,6 +269,7 @@
+         </button>
+       </li>
+       }
++      <li class="nav-item"><ehr-navigator /></li>
+       <li class="nav-item dropdown ms-1">
+ 
+         <a class="user-profile-btn dropdown-toggle" href="#" id="navbarDropdownMenuLink" data-bs-toggle="dropdown"

@@ -349,6 +349,31 @@ textarea:focus {
     left 0.55s ease,
     top 0.55s ease;
 }
+.anv-cursor-tooltip {
+  --anv-tooltip-width: min(18rem, calc(100vw - 24px));
+  position: absolute;
+  left: clamp(12px - var(--anv-cursor-x), 24px,
+    100vw - var(--anv-cursor-x) - var(--anv-tooltip-width) - 12px);
+  top: 28px;
+  width: var(--anv-tooltip-width);
+  max-height: min(12rem, 35vh);
+  overflow: hidden;
+  padding: 9px 12px;
+  border: 1px solid #426179;
+  border-radius: 10px;
+  background: var(--anv-dark);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.4;
+  text-shadow: none;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  box-shadow: 0 5px 18px #1b38572e;
+}
+.anv-cursor-above .anv-cursor-tooltip {
+  top: auto;
+  bottom: 8px;
+}
 .anv-toolbar {
   position: fixed;
   z-index: 12020;
@@ -381,6 +406,20 @@ textarea:focus {
   border: 1px solid #ffffff19;
   background: #ffffff14;
   box-shadow: none;
+}
+.anv-call-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.anv-call-button {
+  white-space: nowrap;
+}
+.anv-toolbar .anv-call-button {
+  border: 1px solid #68839c;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: transparent;
+  color: #e4effb;
 }
 .anv-wave {
   display: flex;
@@ -490,9 +529,11 @@ textarea:focus {
   position: fixed;
   z-index: 12020;
   bottom: 12px;
-  right: 12px;
-  width: min(330px, calc(100vw - 24px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
   padding: 12px;
+  text-align: center;
 }
 .anv-caption p,
 .anv-feedback p {
@@ -500,6 +541,7 @@ textarea:focus {
 }
 .anv-caption form {
   display: flex;
+  justify-content: center;
   gap: 6px;
 }
 .anv-caption > button {
