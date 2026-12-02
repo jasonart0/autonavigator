@@ -1,9 +1,10 @@
 import type { NavigatorHostBridge, NavigatorKnowledge, NavigatorStep } from 'auto-navigator';
 import demo from './patient-demo.json';
+import { ehrNavigationScreen } from './module-demo-bridge';
 
 export const patientDemo = demo;
 const workflowId = 'ehr-open-patient-form';
-const screenId = 'ehr-patient-search';
+const screenId = ehrNavigationScreen;
 const steps: NavigatorStep[] = [
   {
     id: 'open-patient-tab', controlId: 'ehr-patient-tab', completionSignal: 'ehr-patient-tab-visible',

@@ -6,10 +6,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.4.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.5.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.4-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.5-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -162,9 +162,14 @@ The Add Patient demo requires the EHR's patient-edit right to open the blank New
 It narrates the Patient tab, Create Patient button, and form, with the current narration in a
 tooltip beside the demo cursor and in captions at the bottom center. The demo leaves form values blank.
 
-From the Auto Navigator workspace, copy the wrapper, `patient-demo.ts`, and `patient-demo.json`
-to `D:\EHR-Fork-Navigator\src\app\navigator\`
-and copy `handler.mjs`, `local.mjs`, and `proxy.json` to
+The same presentation opens and explains each available main navigation module. A module tour
+waits for the matching Angular tab panel before narrating it. For a particular feature inside
+a module, register its approved controls, ordered steps, and completion signals separately.
+
+From the Auto Navigator workspace, copy `ehr-navigator.component.ts`, `patient-demo.ts`,
+`patient-demo.json`, `module-demo-bridge.ts`, `module-demos.mjs`,
+`module-demos.d.mts`, and `module-demos.json` to `D:\EHR-Fork-Navigator\src\app\navigator\`.
+Copy `handler.mjs`, `local.mjs`, `module-demos.mjs`, and `proxy.json` to
 `D:\EHR-Fork-Navigator\tools\navigator\`. Apply the [header patch](../examples/ehr-project-discovery/header.patch)
 with `git apply "D:\auto navigator\examples\ehr-project-discovery\header.patch"` from the EHR
 project root. If the header has moved, add

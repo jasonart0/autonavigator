@@ -4,6 +4,9 @@ import { AutoNavigatorComponent, createNavigatorProjectBridge, provideAutoNaviga
 import { AuthService } from '../authentication/auth-service';
 import { LOOKUP_LIST } from '../providers/lookupList.module';
 import { isPatientDemoRequest, patientDemo, patientWorkflowId, withPatientDemo } from './patient-demo';
+import moduleDemos from './module-demos.json';
+import { findModuleDemo, moduleDemoLines } from './module-demos.mjs';
+import { moduleFeatureId, moduleWorkflowId, withModuleDemos } from './module-demo-bridge';
 
 const localOrigin = 'https://localhost:4361';
 
@@ -35,7 +38,7 @@ const navigatorProvider = provideAutoNavigator(() => {
   }
 
   const canCreatePatient = () => state.UserRights?.patient_edit === true;
-  const hostBridge = withPatientDemo(createNavigatorProjectBridge({
+  const patientBridge = withPatientDemo(createNavigatorProjectBridge({
     isAuthenticated,
     loadKnowledge: async (signal) => (await api('knowledge', signal)).json(),
     onAccessChanged: (refresh) => {
@@ -43,6 +46,7 @@ const navigatorProvider = provideAutoNavigator(() => {
       return () => subscription.unsubscribe();
     },
   }), document, canCreatePatient);
+  const hostBridge = withModuleDemos(patientBridge, document, moduleDemos);
 
   return {
     applicationName: 'Maximus EHR',
@@ -68,6 +72,18 @@ const navigatorProvider = provideAutoNavigator(() => {
               featureId: patientDemo.featureId,
               workflowId: selectedWorkflow ? patientWorkflowId : undefined,
               explanation: patientDemo.description,
+            };
+          }
+          const module = selectedWorkflow
+            ? moduleDemos.find((demo) => moduleFeatureId(demo) === selectedWorkflow.featureId)
+            : findModuleDemo(moduleDemos, request);
+          if (module && (await hostBridge.loadKnowledge(signal)).features
+            .some(({ id }) => id === moduleFeatureId(module))) {
+            return {
+              intent: selectedWorkflow ? 'workflow' : 'explanation',
+              featureId: moduleFeatureId(module),
+              workflowId: selectedWorkflow ? moduleWorkflowId(module) : undefined,
+              explanation: moduleDemoLines(module).description,
             };
           }
           return (await api('explain', signal, { request })).json();

@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import { createNavigatorProjectAssistant, createNavigatorProjectDiscovery } from '../../projects/auto-navigator/server/index.mjs';
 import { createEhrNavigatorHandler } from './handler.mjs';
 import patientDemo from './patient-demo.json' with { type: 'json' };
+import moduleDemos from './module-demos.json' with { type: 'json' };
+import { findModuleDemo, moduleDemoLines } from './module-demos.mjs';
 
 test('EHR product discovery exposes help to signed-in users and checks rights for patient-demo speech', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'navigator-ehr-contract-'));
@@ -42,7 +44,7 @@ test('EHR product discovery exposes help to signed-in users and checks rights fo
   });
   const handle = createEhrNavigatorHandler({
     apiBase: 'https://ehr.example/', projectRoot: root, envFile, upstream,
-    createNavigatorProjectAssistant, createNavigatorProjectDiscovery, patientDemo,
+    createNavigatorProjectAssistant, createNavigatorProjectDiscovery, patientDemo, moduleDemos,
   });
   const request = (route, token, body) => new Request('https://localhost:4361/api/navigator/' + route, {
     method: body ? 'POST' : 'GET',
@@ -75,4 +77,11 @@ test('EHR product discovery exposes help to signed-in users and checks rights fo
   assert.equal((await handle(request('speech', 'registration', { text: patientDemo.formInstruction }))).status, 200);
   assert.equal((await handle(request('speech', 'registration', { text: patientDemo.result }))).status, 200);
   assert.equal(provider.mock.calls.length, 7);
+  const scheduler = findModuleDemo(moduleDemos, 'Show me the Scheduler module.');
+  assert.equal(scheduler?.id, 'scheduler');
+  assert.equal(findModuleDemo(moduleDemos, 'Send a fax to a patient'), undefined);
+  const tourSpeech = moduleDemoLines(scheduler).open;
+  assert.equal((await handle(request('speech', '', { text: tourSpeech }))).status, 401);
+  assert.equal((await handle(request('speech', 'scribe', { text: tourSpeech }))).status, 200);
+  assert.equal(provider.mock.calls.length, 8);
 });

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { findModuleDemo, moduleDemoLines } from './module-demos.mjs';
 
 const title = 'Maximus EHR';
 const normalize = (text) =>
@@ -25,11 +26,15 @@ function subjectFromIntrospection(session, token) {
 
 export function createEhrNavigatorHandler({
   apiBase, projectRoot, envFile, createNavigatorProjectAssistant,
-  createNavigatorProjectDiscovery, patientDemo, upstream = fetch,
+  createNavigatorProjectDiscovery, patientDemo, moduleDemos = [], upstream = fetch,
 }) {
   const discovery = createNavigatorProjectDiscovery({ projectRoot });
   const identify = new WeakMap();
   const narration = new Map();
+  const moduleSpeech = new Set(moduleDemos.flatMap((demo) => {
+    const copy = moduleDemoLines(demo);
+    return [...Object.values(copy), `${copy.intro}\n\n${copy.description}`];
+  }));
   const demoSpeech = patientDemo && new Set([
     patientDemo.intro,
     patientDemo.description,
@@ -85,6 +90,8 @@ export function createEhrNavigatorHandler({
         .replace(/^(?:please |show me how to |how (?:do i|to) |explain )/, '')
         .replace(/ please$/, '');
       if (patientDemo?.aliases.includes(command)) return 'Add Patient';
+      const module = findModuleDemo(moduleDemos, question);
+      if (module && question !== `Explain ${module.name}.`) return `Explain ${module.name}.`;
       const words = ' ' + normalize(question) + ' ';
       const entries = (await load(caller, signal)).features;
       const feature = [...entries].sort((a, b) => b.name.length - a.name.length)
@@ -97,6 +104,7 @@ export function createEhrNavigatorHandler({
     },
     async approveNarration(text, caller, signal) {
       if (demoSpeech?.has(text)) return caller.rights.has(patientDemo.permission);
+      if (moduleSpeech.has(text)) return true;
       const approved = narration.get(caller.key);
       return !!approved && approved.expires > Date.now() && approved.texts.has(text) &&
         (await load(caller, signal)).features.some(({ id }) => id === approved.id);

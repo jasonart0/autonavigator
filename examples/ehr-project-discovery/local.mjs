@@ -17,8 +17,10 @@ if (apiBase.protocol !== 'https:' || !apiBase.pathname.endsWith('/'))
 const envFile = process.env.AUTO_NAVIGATOR_ENV_FILE ||
   resolve(projectRoot, '..', 'auto navigator', '.local', 'navigator', '.env');
 const patientDemo = JSON.parse(readFileSync(resolve(projectRoot, 'src/app/navigator/patient-demo.json'), 'utf8'));
+const moduleDemos = JSON.parse(readFileSync(resolve(projectRoot, 'src/app/navigator/module-demos.json'), 'utf8'));
 const handle = createEhrNavigatorHandler({
-  apiBase, projectRoot, envFile, createNavigatorProjectAssistant, createNavigatorProjectDiscovery, patientDemo,
+  apiBase, projectRoot, envFile, createNavigatorProjectAssistant, createNavigatorProjectDiscovery,
+  patientDemo, moduleDemos,
 });
 
 const recent = [];
