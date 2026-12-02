@@ -21,6 +21,7 @@ const dist = join(root, 'dist');
 const stage = mkdtempSync(join(toolchain, '.pack-'));
 const output = join(stage, 'output');
 const manifest = JSON.parse(readFileSync(join(library, 'package.json'), 'utf8'));
+const serverFiles = ['index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs'];
 
 function writeJson(path, data) {
   writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
@@ -33,7 +34,7 @@ try {
   });
   cpSync(join(library, 'README.md'), join(stage, 'README.md'));
   mkdirSync(join(stage, 'server'), { recursive: true });
-  for (const file of ['index.mjs', 'index.d.mts']) {
+  for (const file of serverFiles) {
     cpSync(join(library, 'server', file), join(stage, 'server', file));
   }
   writeJson(join(stage, 'package.json'), {
@@ -46,7 +47,7 @@ try {
   const tsconfig = join(stage, 'tsconfig.json');
   writeJson(packageConfig, {
     dest: './output',
-    assets: ['server/index.mjs', 'server/index.d.mts'],
+    assets: serverFiles.map((file) => 'server/' + file),
     lib: { entryFile: 'src/public-api.ts' },
   });
   writeJson(tsconfig, {

@@ -1,7 +1,12 @@
 {
   "$schema": "../../node_modules/ng-packagr/ng-package.schema.json",
   "dest": "../../dist/auto-navigator",
-  "assets": ["server/index.mjs", "server/index.d.mts"],
+  "assets": [
+    "server/index.mjs",
+    "server/index.d.mts",
+    "server/project-discovery.mjs",
+    "server/project-assistant.mjs"
+  ],
   "lib": {
     "entryFile": "src/public-api.ts"
   }

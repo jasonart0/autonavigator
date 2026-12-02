@@ -1,0 +1,310 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, open, opendir, realpath } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+const scanTtlMs = 30_000;
+const maxFileBytes = 256 * 1024;
+const maxTotalBytes = 64 * 1024 * 1024;
+const maxDirectoryEntries = 40_000;
+const maxFeatures = 4_000;
+const sourceFile = /(?:\.component|\.page|\.module|\.routes|[-.]routing(?:\.module)?)\.ts$/i;
+const routeFile = /(?:\.routes|[-.]routing(?:\.module)?)\.ts$/i;
+const excludedDirectory = /^(?:\..*|node_modules|environments?|config|scripts?|tools?|dist|coverage|assets|examples?|samples?|__tests__|tests?|fixtures?|mocks?|secrets?)$/i;
+const directoryName = /^[a-z][a-z0-9_-]{0,63}$/i;
+const excludedWords = /\b(?:password|passphrase|credentials?|secrets?|api key|access token|private key|mrn)\b/i;
+const abbreviations = new Set(['ai', 'api', 'crm', 'ehr', 'emr', 'erp', 'hipaa', 'hr', 'id', 'pdf', 'qr', 'qa', 'ui', 'url', 'ux']);
+
+function publicLabel(value) {
+  const name = value.trim().replace(/\s+/g, ' ');
+  if (name.length > 90 || name.split(' ').length > 9 ||
+      !/^\p{L}[\p{L}\p{M}\d &'’-]*$/u.test(name) || /\d{3}/.test(name) ||
+      excludedWords.test(name)) return;
+  return name;
+}
+
+function identifierLabel(value) {
+  const words = value.replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/[._-]+/g, ' ')
+    .trim().split(/\s+/);
+  return publicLabel(words.map((word) => abbreviations.has(word.toLowerCase())
+    ? word.toUpperCase()
+    : word.charAt(0).toUpperCase() + word.slice(1)).join(' '));
+}
+
+function idFor(kind, key, name) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 38) || 'feature';
+  const suffix = createHash('sha256').update(kind).update('\0').update(key).digest('hex').slice(0, 16);
+  return `${kind === 'area' ? 'module-' : ''}project-${slug}-${suffix}`;
+}
+
+function within(root, path) {
+  const remainder = relative(root, path);
+  return remainder !== '..' && !remainder.startsWith(`..${sep}`) && !isAbsolute(remainder);
+}
+
+function sourceTokens(text) {
+  const lexeme = /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[A-Za-z_$][\w$]*|[@(),:{};\[\]]/g;
+  return (text.match(lexeme) ?? []).filter((token) => !token.startsWith('/'));
+}
+
+function declaredComponents(tokens) {
+  const declarations = [];
+  for (let i = 0; i < tokens.length - 2; i++) {
+    if (tokens[i] !== '@' || !['Component', 'NgModule'].includes(tokens[i + 1]) || tokens[i + 2] !== '(')
+      continue;
+    const kind = tokens[i + 1] === 'Component' ? 'component' : 'module';
+    let level = 1;
+    let end = i + 3;
+    for (; level > 0 && end < tokens.length; end++) {
+      if (tokens[end] === '(') level++;
+      if (tokens[end] === ')') level--;
+    }
+    while (['export', 'default', 'abstract'].includes(tokens[end])) end++;
+    const name = tokens[end] === 'class' ? tokens[end + 1] : undefined;
+    if (name && /^[A-Za-z][A-Za-z0-9_]{1,100}$/.test(name)) declarations.push({ kind, name });
+  }
+  return declarations;
+}
+
+function declaredRoutes(tokens) {
+  const names = new Set();
+  if (!tokens.includes("'@angular/router'") && !tokens.includes('"@angular/router"')) return names;
+  for (let i = 0; i < tokens.length - 2; i++) {
+    if (!['path', "'path'", '"path"'].includes(tokens[i]) || tokens[i + 1] !== ':') continue;
+    const value = tokens[i + 2];
+    if (!/^(?:'[a-z][a-z0-9_/-]{0,100}'|"[a-z][a-z0-9_/-]{0,100}")$/i.test(value)) continue;
+    const name = value.slice(1, -1).split('/').filter(Boolean).at(-1);
+    if (name) names.add(name);
+  }
+  return names;
+}
+
+function templateLabels(html) {
+  const text = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const labels = new Set();
+  for (const match of text.matchAll(/<(button|a|mat-tab)(?=\s|>)([^<>]{0,2500})>([^<>]{0,150})/gi)) {
+    const [, tag, attributes, body] = match;
+    const label = /(?:^|\s)(?:aria-label|label)\s*=\s*(['"])([^'"<>]{1,110})\1/i.exec(attributes)?.[2];
+    const caption = publicLabel((label ?? (tag.toLowerCase() === 'mat-tab' ? '' : body)).replace(/&amp;/g, '&'));
+    if (caption) labels.add(caption);
+    if (labels.size >= 5) break;
+  }
+  return labels;
+}
+
+const sourceDescriptions = {
+  area: 'an application area inferred from the Angular source layout',
+  route: 'a route declared in the Angular application',
+  module: 'a module declared in the Angular application',
+  component: 'a component declared in the Angular application',
+  label: 'a fixed label found in an Angular component template',
+};
+
+async function scanProject(projectRoot) {
+  const root = await realpath(projectRoot);
+  const source = join(root, 'src');
+  const app = join(source, 'app');
+  for (const path of [source, app]) {
+    const info = await lstat(path).catch(() => undefined);
+    if (!info?.isDirectory() || info.isSymbolicLink())
+      throw new Error('Navigator project discovery requires a local src/app directory.');
+  }
+  if (!within(root, await realpath(app))) throw new Error('Navigator source is outside the project.');
+
+  const facts = new Map();
+  const areas = new Map();
+  let entries = 0;
+  let bytes = 0;
+  const add = (source, key, name, areaKeys, owners = []) => {
+    const id = idFor(source, key, name);
+    const feature = Object.freeze({
+      id,
+      name,
+      description: `${name} is ${sourceDescriptions[source]}.`,
+      source,
+    });
+    facts.set(id, { feature, areaKeys, owners });
+    return id;
+  };
+
+  async function readSource(candidate) {
+    let file;
+    try {
+      const info = await lstat(candidate);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > maxFileBytes) return;
+      const actual = await realpath(candidate);
+      if (!within(app, actual)) return;
+      file = await open(actual, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const opened = await file.stat();
+      if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino ||
+          opened.size > maxFileBytes || await realpath(candidate) !== actual) return;
+      bytes += opened.size;
+      if (bytes > maxTotalBytes) throw new Error('Navigator project source read limit exceeded.');
+      const buffer = Buffer.alloc(opened.size);
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      return buffer.toString('utf8', 0, bytesRead);
+    } catch (error) {
+      if (!['ENOENT', 'ELOOP', 'ENOTDIR'].includes(error.code)) throw error;
+    } finally {
+      await file?.close();
+    }
+  }
+
+  async function visit(directory, segments = []) {
+    const actual = await realpath(directory);
+    if (!within(app, actual)) return;
+    for await (const entry of await opendir(directory)) {
+      if (++entries > maxDirectoryEntries) throw new Error('Navigator project entry limit exceeded.');
+      const path = join(directory, entry.name);
+      if (entry.isDirectory() && !entry.isSymbolicLink() &&
+          segments.length < 18 && directoryName.test(entry.name) && !excludedDirectory.test(entry.name)) {
+        await visit(path, [...segments, entry.name]);
+      }
+      if (!entry.isFile() || entry.isSymbolicLink()) continue;
+      const plainName = /^[a-z][a-z0-9_-]*\.ts$/i.test(entry.name);
+      const templatePath = join(directory, entry.name.replace(/\.ts$/i, '.html'));
+      const plainAngularFile = plainName && (
+        entry.name.toLowerCase() === `${basename(directory)}.ts`.toLowerCase() ||
+        (await lstat(templatePath).catch(() => undefined))?.isFile()
+      );
+      if (!sourceFile.test(entry.name) && !plainAngularFile) continue;
+      const text = await readSource(path);
+      if (!text) continue;
+      const tokens = sourceTokens(text);
+      const declarations = declaredComponents(tokens);
+      const routes = routeFile.test(entry.name) ? declaredRoutes(tokens) : [];
+      const areaKeys = segments.map((segment, index) => [segments.slice(0, index + 1).join('/'), segment]);
+      const managedAreas = [];
+      for (const [key, segment] of areaKeys) {
+        const name = identifierLabel(segment);
+        if (!name || /^(?:App|Main|Modules?|Components?|Controls?|Views?|Pages?|Shared|Common|Helpers?|Utilities)$/i.test(name)) continue;
+        managedAreas.push(key);
+        if (!areas.has(key)) areas.set(key, { name, parents: managedAreas.slice(0, -1), files: 0 });
+        if (declarations.length) areas.get(key).files++;
+      }
+      const key = [...segments, entry.name].join('/');
+      for (const route of routes) {
+        const name = identifierLabel(route);
+        if (name) add('route', `${key}:${route}`, name, managedAreas);
+      }
+      const componentIds = [];
+      for (const { kind, name: symbol } of declarations) {
+        const stem = entry.name.replace(/\.(?:(?:component|page|module)\.)?ts$/i, '');
+        const title = symbol.replace(/(?:Component|Page|Module)$/, '').replace(/Main$/, '');
+        const name = identifierLabel(title) ?? identifierLabel(stem);
+        if (!name) continue;
+        const id = add(kind, `${key}:${symbol}`, name, managedAreas);
+        if (kind === 'component') componentIds.push(id);
+      }
+      if (componentIds.length) {
+        const html = await readSource(templatePath);
+        if (html) for (const label of templateLabels(html)) {
+          add('label', `${key}:${label.toLowerCase()}`, label, managedAreas, componentIds);
+        }
+      }
+    }
+  }
+
+  await visit(app);
+  const areaIds = new Map();
+  for (const [key, area] of areas) {
+    if (area.files >= 2) areaIds.set(key, add('area', key, area.name, area.parents));
+  }
+  const order = ['area', 'route', 'module', 'component', 'label'];
+  const sorted = [...facts.values()].sort(({ feature: a }, { feature: b }) =>
+    order.indexOf(a.source) - order.indexOf(b.source) || a.name.localeCompare(b.name) ||
+    a.id.localeCompare(b.id));
+  return { facts: sorted, areaIds };
+}
+
+function knowledgeFrom(approved, areaIds) {
+  if (approved.length > maxFeatures) throw new Error('Navigator approved feature limit exceeded.');
+  const allowed = new Set(approved.map(({ feature }) => feature.id));
+  const approvedAreas = new Map();
+  const labelsById = new Map();
+  const modulesById = new Map();
+  for (const { feature, owners, areaKeys } of approved) {
+    for (const id of owners) if (allowed.has(id)) {
+      let labels = labelsById.get(id);
+      if (!labels) labelsById.set(id, (labels = new Set()));
+      labels.add(feature.name);
+    }
+    if (feature.source === 'area') modulesById.set(feature.id, {
+      id: feature.id.replace(/^module-/, ''), name: feature.name, featureIds: [feature.id],
+    });
+    approvedAreas.set(feature.id, areaKeys.map((key) => areaIds.get(key)).filter((id) => allowed.has(id)));
+  }
+  for (const [id, areaList] of approvedAreas) {
+    for (const area of areaList) {
+      const related = modulesById.get(area).featureIds;
+      if (related.length < 80) related.push(id);
+    }
+  }
+  const byId = new Map(approved.map(({ feature }) => [feature.id, feature]));
+  const features = approved.map(({ feature, owners }) => {
+    const { id, name, description, source } = feature;
+    const module = modulesById.get(id);
+    const areaChildren = module?.featureIds.slice(1).map((child) => byId.get(child)) ?? [];
+    const options = module
+      ? [...areaChildren.filter((child) => child.source === 'label').map((child) => child.name),
+          ...areaChildren.filter((child) => child.source === 'component').map((child) => child.name)]
+      : [...(labelsById.get(id) ?? [])];
+    return {
+      id, name, description,
+      ...(options.length ? { options: [...new Set(options)].slice(0, 6) } : {}),
+      ...(owners.some((owner) => allowed.has(owner)) ? { relatedFeatureIds: owners.filter((owner) => allowed.has(owner)) } : {}),
+      ...(source === 'area' ? { limitations: ['This inferred area does not verify runtime access or workflows.'] }
+        : { limitations: ['The source index does not verify the steps required to use this feature.'] }),
+    };
+  });
+  const modules = [...modulesById.values()];
+  const version = createHash('sha256').update(JSON.stringify([modules, features])).digest('hex').slice(0, 16);
+  return { version: `project-${version}`, modules, features, screens: [], controls: [] };
+}
+
+function waitForIndex(promise, signal) {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+/** Builds a read-only index from approved Angular source facts. It never loads or executes host code. */
+export function createNavigatorProjectDiscovery({ projectRoot } = {}) {
+  if (typeof projectRoot !== 'string' || !projectRoot.trim())
+    throw new TypeError('Navigator requires an Angular project root.');
+  const root = resolve(projectRoot);
+  let index;
+  let expires = 0;
+
+  return {
+    async loadKnowledge(allowFeature, signal) {
+      if (typeof allowFeature !== 'function')
+        throw new TypeError('Navigator requires an explicit feature authorization callback.');
+      signal?.throwIfAborted();
+      if (!index || Date.now() >= expires) {
+        expires = Number.POSITIVE_INFINITY;
+        index = scanProject(root).then((result) => {
+          expires = Date.now() + scanTtlMs;
+          return result;
+        }, (error) => {
+          index = undefined;
+          throw new Error('Navigator could not index the configured Angular source directory.', { cause: error });
+        });
+      }
+      const { facts, areaIds } = await waitForIndex(index, signal);
+      const approved = [];
+      for (const fact of facts) {
+        signal?.throwIfAborted();
+        if (await allowFeature(fact.feature, signal) === true) approved.push(fact);
+      }
+      signal?.throwIfAborted();
+      return knowledgeFrom(approved, areaIds);
+    },
+  };
+}

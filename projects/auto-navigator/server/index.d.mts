@@ -1,4 +1,4 @@
-import type { NavigatorBrainDecision, NavigatorBrainRequest } from 'auto-navigator';
+import type { NavigatorBrainDecision, NavigatorBrainRequest, NavigatorKnowledge } from 'auto-navigator';
 
 export type NavigatorOpenAIErrorCode = 'NAVIGATOR_OPENAI_KEY_MISSING' |
   'NAVIGATOR_OPENAI_KEY_INVALID' | 'NAVIGATOR_BUDGET_EXCEEDED' | 'NAVIGATOR_RATE_LIMIT';
@@ -54,3 +54,37 @@ export interface NavigatorOpenAIOptions {
 
 /** Node backend only. Defaults to the dedicated Navigator environment configuration. */
 export function createNavigatorOpenAI(options?: NavigatorOpenAIOptions): NavigatorOpenAI;
+
+export interface NavigatorDiscoveredFeature {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly source: 'route' | 'component' | 'module' | 'area' | 'label';
+}
+
+export function createNavigatorProjectDiscovery(options: { projectRoot: string }): {
+  loadKnowledge(
+    allowFeature: (feature: NavigatorDiscoveredFeature, signal?: AbortSignal) => boolean | Promise<boolean>,
+    signal?: AbortSignal,
+  ): Promise<NavigatorKnowledge>;
+};
+
+export interface NavigatorProjectAssistantOptions<Caller> {
+  projectRoot: string;
+  applicationName: string;
+  apiEndpoint?: string;
+  openAI?: NavigatorOpenAIOptions;
+  authenticate(request: Request, signal: AbortSignal): Caller | null | Promise<Caller | null>;
+  allowFeature(
+    feature: NavigatorDiscoveredFeature, caller: Caller, signal: AbortSignal,
+  ): boolean | Promise<boolean>;
+  sanitizeQuestion(
+    text: string, caller: Caller, signal: AbortSignal,
+  ): string | null | Promise<string | null>;
+  approveNarration?(text: string, caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
+  allowTranscription?(caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
+}
+
+export function createNavigatorProjectAssistant<Caller>(
+  options: NavigatorProjectAssistantOptions<Caller>,
+): { handle(request: Request): Promise<Response> };

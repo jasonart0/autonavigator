@@ -1,0 +1,210 @@
+import { createNavigatorProjectDiscovery } from './project-discovery.mjs';
+
+const maxJsonBytes = 64 * 1024;
+const maxAudioBodyBytes = 4 * 1024 * 1024 + 16 * 1024;
+const privateHeaders = { 'Cache-Control': 'private, no-store' };
+const providerCodes = new Set([
+  'NAVIGATOR_OPENAI_KEY_MISSING',
+  'NAVIGATOR_OPENAI_KEY_INVALID',
+  'NAVIGATOR_BUDGET_EXCEEDED',
+  'NAVIGATOR_RATE_LIMIT',
+]);
+const privateQuestion =
+  /\bsk-(?:proj-|svcacct-|admin-)?[\w-]{16,}|\bBearer\s+\S+|\b(?:password|secret|api[-_ ]key|token|mrn|patient name|date of birth)\s*[:=]|\b\d{3}-\d{2}-\d{4}\b|[\w.+-]+@[\w.-]+\.\w+/i;
+
+function reply(value, status = 200) {
+  return Response.json(value, { status, headers: privateHeaders });
+}
+
+const tooLarge = Symbol('Navigator request body exceeded its limit');
+
+async function readBody(request, limit) {
+  if (Number(request.headers.get('content-length')) > limit) throw tooLarge;
+  if (!request.body) return new Blob();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let length = 0;
+  try {
+    while (true) {
+      request.signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) return new Blob(chunks);
+      length += value.byteLength;
+      if (length > limit) {
+        await reader.cancel();
+        throw tooLarge;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+const words = (text) => text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+const ignoredWords = new Set([
+  'a', 'an', 'app', 'can', 'do', 'does', 'explain', 'find', 'for', 'how', 'i', 'in', 'is', 'it',
+  'me', 'of', 'show', 'the', 'to', 'use', 'what', 'where', 'with', 'work', 'works',
+]);
+const stem = (word) => word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
+
+function toProviderFeatures(knowledge, question, hintedId) {
+  const query = words(question);
+  const phrase = ` ${query.join(' ')} `;
+  const terms = new Set(query.filter((term) => !ignoredWords.has(term)).map(stem));
+  const modules = new Map();
+  for (const { name, featureIds } of knowledge.modules) {
+    for (const id of featureIds) {
+      const entries = modules.get(id) ?? [];
+      entries.push(name);
+      modules.set(id, entries);
+    }
+  }
+  const scope = hintedId && knowledge.features.find(({ id }) => id === hintedId);
+  return (scope ? [scope] : knowledge.features)
+    .map((feature) => {
+      const moduleNames = modules.get(feature.id) ?? [];
+      const title = words(feature.name);
+      const titleTerms = new Set(title.map(stem));
+      const aliases = new Set(
+        [...(feature.keywords ?? []), ...(feature.options ?? []), ...moduleNames, feature.description]
+          .flatMap(words).map(stem),
+      );
+      let score = title.length && phrase.includes(` ${title.join(' ')} `) ? 100 : 0;
+      for (const term of terms) {
+        if (titleTerms.has(term)) score += 10;
+        else if (aliases.has(term)) score += 2;
+      }
+      const featureMetadata = {
+        id: feature.id,
+        name: feature.name,
+        description: feature.description,
+        keywords: feature.keywords,
+        options: feature.options,
+        limitations: feature.limitations,
+        moduleNames,
+        workflows: [],
+        hasLocation: false,
+      };
+      return { score, featureMetadata };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 40)
+    .map(({ featureMetadata }) => featureMetadata);
+}
+
+export function createProjectAssistant(options, openAI) {
+  const { authenticate, allowFeature, sanitizeQuestion } = options;
+  if ([authenticate, allowFeature, sanitizeQuestion].some((callback) => typeof callback !== 'function'))
+    throw new Error('Project discovery requires host authentication, feature access and question sanitization.');
+  const endpoint = (options.apiEndpoint ?? '/api/navigator').replace(/\/$/, '');
+  if (!/^(?:\/[a-zA-Z0-9_-]+)+$/.test(endpoint))
+    throw new Error('Navigator requires a same-origin API path.');
+  const applicationName = options.applicationName?.trim();
+  if (!applicationName || applicationName.length > 120)
+    throw new Error('Project discovery requires a short application name.');
+  const discovery = createNavigatorProjectDiscovery({ projectRoot: options.projectRoot });
+
+  return {
+    async handle(request) {
+      const path = new URL(request.url).pathname;
+      if (!path.startsWith(endpoint + '/')) return reply({ code: 'NAVIGATOR_NOT_FOUND' }, 404);
+      const route = path.slice(endpoint.length + 1);
+      if (
+        !['knowledge', 'explain', 'speech', 'transcribe'].includes(route) ||
+        (route === 'speech' && !options.approveNarration) ||
+        (route === 'transcribe' && !options.allowTranscription)
+      ) return reply({ code: 'NAVIGATOR_NOT_FOUND' }, 404);
+      if (request.method !== (route === 'knowledge' ? 'GET' : 'POST'))
+        return reply({ code: 'NAVIGATOR_METHOD_NOT_ALLOWED' }, 405);
+      const site = request.headers.get('sec-fetch-site');
+      if (site === 'cross-site' || site === 'same-site')
+        return reply({ code: 'NAVIGATOR_FORBIDDEN' }, 403);
+
+      const signal = request.signal;
+      try {
+        const caller = await authenticate(request, signal);
+        if (caller == null || caller === false) return reply({ code: 'NAVIGATOR_SIGN_IN' }, 401);
+        signal.throwIfAborted();
+        const load = () =>
+          discovery.loadKnowledge((feature, cancel) => allowFeature(feature, caller, cancel), signal);
+        if (route === 'knowledge') return reply(await load());
+
+        const contentType = request.headers.get('content-type') ?? '';
+        if (route === 'transcribe') {
+          if ((await options.allowTranscription(caller, signal)) !== true)
+            return reply({ code: 'NAVIGATOR_FORBIDDEN' }, 403);
+          if (!/^multipart\/form-data\s*;/i.test(contentType))
+            return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+          let recording;
+          try {
+            const bytes = await readBody(request, maxAudioBodyBytes);
+            const form = await new Response(bytes, { headers: { 'Content-Type': contentType } }).formData();
+            recording = form.get('audio');
+          } catch (error) {
+            if (error === tooLarge) throw error;
+            return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+          }
+          if (!(recording instanceof Blob) || !recording.size || recording.size > 4 * 1024 * 1024)
+            return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+          const transcript = await openAI().transcribe(recording, signal);
+          const safe = await sanitizeQuestion(transcript, caller, signal);
+          return typeof safe === 'string' && safe.trim() && !privateQuestion.test(safe)
+            ? reply({ text: safe.trim().slice(0, 500) })
+            : reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
+        }
+
+        if (!/^application\/json(?:\s*;|$)/i.test(contentType))
+          return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+        const bytes = await readBody(request, maxJsonBytes);
+        let input;
+        try {
+          input = JSON.parse(await bytes.text());
+        } catch {
+          return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+        }
+        if (route === 'speech') {
+          const text = input?.text;
+          if (typeof text !== 'string' || !text.trim() || text.length > 2500 || privateQuestion.test(text))
+            return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+          if ((await options.approveNarration(text, caller, signal)) !== true)
+            return reply({ code: 'NAVIGATOR_FORBIDDEN' }, 403);
+          return await openAI().speech(text, signal);
+        }
+
+        if (typeof input?.request !== 'string' || !input.request.trim() || input.request.length > 500 ||
+            input.selectedWorkflow != null)
+          return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+        const approved = await sanitizeQuestion(input.request, caller, signal);
+        if (typeof approved !== 'string' || !approved.trim() || approved.length > 500 ||
+            privateQuestion.test(approved))
+          return reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
+        const knowledge = await load();
+        if (!knowledge.features.length) {
+          return reply({ intent: 'unsupported', explanation: 'No project features are available to explain for this account.' });
+        }
+        const hint = Array.isArray(input.features) && input.features.length === 1
+          ? input.features[0]?.id : undefined;
+        const decision = await openAI().explain({
+          request: approved.trim(),
+          applicationName,
+          applicationDescription: 'This trainer uses static project metadata. Explain only evidenced functionality. Live workflow steps and user data are unavailable.',
+          catalogueVersion: knowledge.version,
+          mode: 'guide',
+          context: {},
+          features: toProviderFeatures(knowledge, approved, hint),
+        }, signal);
+        return reply(decision);
+      } catch (error) {
+        if (error === tooLarge) return reply({ code: 'NAVIGATOR_REQUEST_TOO_LARGE' }, 413);
+        if (signal.aborted) return reply({ code: 'NAVIGATOR_REQUEST_CANCELLED' }, 400);
+        if (providerCodes.has(error?.code)) {
+          const status = ['NAVIGATOR_RATE_LIMIT', 'NAVIGATOR_BUDGET_EXCEEDED'].includes(error.code)
+            ? 429 : 503;
+          return reply({ code: error.code }, status);
+        }
+        return reply({ code: 'NAVIGATOR_UNAVAILABLE' }, 503);
+      }
+    },
+  };
+}

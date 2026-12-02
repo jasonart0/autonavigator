@@ -7,3 +7,5 @@ The host supplies `NavigatorHostBridge` and may supply typed brain and text-to-s
 Guide is the default. Verified Demo workflows must be explicitly enabled by the host. All credential handling, provider calls, usage authorization, and action permissions belong to the consuming application.
 
 Typed prompts explain approved features by default. Hosts can opt in to a narrated introduction and closing, and let the Explain & demo button run a feature's designated read-only demo. The library supplies the UI, narration playback, and OpenAI adapter. The host supplies approved module descriptions, controls, and demo steps.
+
+For explanations without a maintained host catalogue, use `createNavigatorProjectAssistant` on the Node backend and `createNavigatorProjectBridge` in Angular. The backend discovers static product metadata from the Angular source, filters it through the host's access policy, and uses the same OpenAI key for explanations, optional speech, and optional transcription. This discovery bridge supports explanations only.

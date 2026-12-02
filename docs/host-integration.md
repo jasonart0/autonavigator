@@ -6,10 +6,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.5.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.0.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.5.0-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.0-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -56,9 +56,9 @@ the layout template:
 <app-navigator />
 ```
 
-Connect [module discovery](#discover-modules-from-the-host) and register any
-[approved workflows](#register-approved-workflows) in the bridge. Connect the
-[backend routes](#browser-adapters). If you already mounted `<auto-navigator />` directly,
+For explanation without a maintained catalogue, use [automatic project discovery](#automatic-project-discovery)
+in place of the custom bridge above. For live in-app actions, use the authorized host bridge and register
+[approved workflows](#register-approved-workflows). If you already mounted `<auto-navigator />` directly,
 replace it with the wrapper, swap the layout import, and remove the old Navigator-specific
 provider entry and import from `app.config.ts`.
 
@@ -91,6 +91,66 @@ To remove Navigator completely:
    secrets. Keep the shared environment file.
 3. Run `npm.cmd uninstall auto-navigator` in the frontend and in a separate backend project if
    you installed it there. Build the host and check that its normal controls still work.
+
+## Automatic project discovery
+
+The backend can discover features without a host-maintained Navigator catalogue. It reads
+the Angular workspace's `src/app` and builds a bounded in-memory index from routes,
+Angular component and module declarations, and supported static UI labels. Each authenticated
+caller receives only the entries approved by the host's authorization policy. GPT answers from
+those descriptors. It does not receive source files, environment files, patient data, or live form
+values. Give the Node backend read access to the Angular source shipped for the running app.
+
+Mount the library handler under an existing same-origin API prefix using the framework's Fetch
+`Request` and `Response` adapter:
+
+```ts
+import { createNavigatorProjectAssistant } from 'auto-navigator/server';
+
+const navigator = createNavigatorProjectAssistant({
+  projectRoot: process.cwd(), // For a separate backend, pass the absolute Angular workspace path.
+  applicationName: 'Your application',
+  apiEndpoint: '/api/navigator',
+  authenticate: (request, signal) => verifyHostSession(request, signal),
+  allowFeature: (feature, user, signal) => userCanViewProductHelp(user, feature, signal),
+  sanitizeQuestion: (question, user, signal) => sanitizeProductQuestion(question, user, signal),
+  // Optional. Use the host's policy for approved speech and product-question recording.
+  approveNarration: (text, user, signal) => canNarrateProductHelp(text, user, signal),
+  allowTranscription: (user, signal) => mayRecordProductQuestions(user, signal),
+});
+
+// Mount navigator.handle(request) for GET /api/navigator/knowledge and POST
+// /api/navigator/explain, /api/navigator/speech and /api/navigator/transcribe.
+```
+
+`allowFeature` receives an ID, name, short description, and discovery source. Only an explicit
+`true` publishes an entry. Use the host's existing feature rights. Withhold EHR features whose
+access cannot be verified. The explain handler rebuilds its context from the caller's authorized
+index and rejects workflow execution. It limits explanations to what the source metadata supports.
+
+Use the discovery bridge in the existing Angular wrapper:
+
+```ts
+import { createNavigatorProjectBridge, provideAutoNavigator } from 'auto-navigator';
+
+export const navigatorProvider = provideAutoNavigator(() => ({
+  applicationName: 'Your application',
+  apiEndpoint: '/api/navigator',
+  hostBridge: createNavigatorProjectBridge({
+    isAuthenticated: () => hostSession.isSignedIn(),
+  }),
+}));
+```
+
+The default transport uses same-origin cookies. In a bearer-token host, pass
+`loadKnowledge(signal)` to the bridge and keep the host's authenticated brain/voice adapters.
+Remove the catalogue import and verify that the proxy forwards the new
+`GET /api/navigator/knowledge` route before removing the old handler.
+
+Use one `AUTO_NAVIGATOR_OPENAI_API_KEY` in the backend's existing environment for GPT explanations,
+OpenAI narration, and optional OpenAI transcription. In a text-only deployment, omit
+`approveNarration` and set frontend `providers: { voice: undefined }`. Set `voiceInput: true` only
+after wiring authorized transcription. This integration requires no Deepgram credentials.
 
 ## Explain and narrate a demo
 

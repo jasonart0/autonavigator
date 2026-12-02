@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { env } from 'node:process';
 import { parseEnv } from 'node:util';
+import { createProjectAssistant } from './project-assistant.mjs';
+export { createNavigatorProjectDiscovery } from './project-discovery.mjs';
 
 const intents = [
   'location',
@@ -12,6 +14,12 @@ const intents = [
 ];
 const defaultBrainModel = 'gpt-5.4-mini';
 const decisionToolName = 'propose_navigator_decision';
+
+/** Authenticated, explain-only project discovery and OpenAI routes. */
+export function createNavigatorProjectAssistant(options) {
+  let client;
+  return createProjectAssistant(options, () => (client ??= createNavigatorOpenAI(options.openAI)));
+}
 const decisionSchema = {
   type: 'object',
   additionalProperties: false,

@@ -6,6 +6,14 @@ import type {
 } from './contracts';
 import { providerErrorCode } from './provider-errors';
 
+/** Shared by the request providers and project knowledge reader. */
+export function navigatorApiPath(endpoint = '/api/navigator'): string {
+  const path = endpoint.replace(/\/$/, '');
+  if (!/^(?:\/[a-zA-Z0-9_-]+)+$/.test(path))
+    throw new Error('Navigator requires a same-origin API path.');
+  return path;
+}
+
 /** Connects Navigator to its authenticated, same-origin host backend routes. */
 export function createNavigatorHttpProviders(
   options: { endpoint?: string; voiceInput?: boolean } = {},
@@ -14,9 +22,7 @@ export function createNavigatorHttpProviders(
   voice: NavigatorVoiceProvider;
   transcription?: NavigatorTranscriptionProvider;
 } {
-  const endpoint = (options.endpoint ?? '/api/navigator').replace(/\/$/, '');
-  if (!/^(?:\/[a-zA-Z0-9_-]+)+$/.test(endpoint))
-    throw new Error('Navigator requires a same-origin API path.');
+  const endpoint = navigatorApiPath(options.endpoint);
 
   async function post(route: string, data: unknown, signal: AbortSignal): Promise<Response> {
     const form = data instanceof FormData;
