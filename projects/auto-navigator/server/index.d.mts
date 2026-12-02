@@ -1,11 +1,11 @@
 import type { NavigatorBrainDecision, NavigatorBrainRequest } from 'auto-navigator';
 
+export type NavigatorOpenAIErrorCode = 'NAVIGATOR_OPENAI_KEY_MISSING' |
+  'NAVIGATOR_OPENAI_KEY_INVALID' | 'NAVIGATOR_BUDGET_EXCEEDED' | 'NAVIGATOR_RATE_LIMIT';
+
 export class NavigatorOpenAIError extends Error {
-  constructor(
-    code: 'NAVIGATOR_OPENAI_KEY_MISSING' | 'NAVIGATOR_OPENAI_KEY_INVALID',
-    message: string,
-  );
-  readonly code: 'NAVIGATOR_OPENAI_KEY_MISSING' | 'NAVIGATOR_OPENAI_KEY_INVALID';
+  constructor(code: NavigatorOpenAIErrorCode, message: string);
+  readonly code: NavigatorOpenAIErrorCode;
 }
 
 export interface NavigatorOpenAI {
@@ -16,13 +16,40 @@ export interface NavigatorOpenAI {
   ): Promise<NavigatorBrainDecision>;
   /** Narrate only text approved under the host's data and usage policies. */
   speech(approvedText: string, signal?: AbortSignal): Promise<Response>;
+  /** Accepts only host-authorized recordings of product questions. */
+  transcribe(audio: Blob, signal?: AbortSignal): Promise<string>;
 }
 
+type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+type NavigatorOperation = 'responses' | 'audio/speech' | 'audio/transcriptions';
+
 export interface NavigatorOpenAIOptions {
+  /** Optional backend-owned dotenv path. Relative paths resolve from the backend working directory. */
+  envFile?: string | URL;
   apiKey?: string;
   brainModel?: string;
   speechModel?: string;
   voice?: string;
+  transcriptionModel?: string;
+  reasoningEffort?: ReasoningEffort;
+  workflowReasoningEffort?: ReasoningEffort;
+  /** Use one strict function proposal instead of a Structured Outputs message. */
+  useFunctionTool?: boolean;
+  /** Reserve host-owned quota before any upstream request. Throw to deny the request. */
+  beforeRequest?(
+    operation: NavigatorOperation,
+    signal: AbortSignal,
+  ): void | Promise<void>;
+  /** Reports available counts without the question, recording, response text, or credential. */
+  onUsage?(usage: {
+    operation: NavigatorOperation;
+    model: string;
+    inputTokens?: number;
+    outputTokens?: number;
+    inputCharacters?: number;
+    audioSeconds?: number;
+    audioBytes?: number;
+  }): void | Promise<void>;
 }
 
 /** Node backend only. Defaults to the dedicated Navigator environment configuration. */

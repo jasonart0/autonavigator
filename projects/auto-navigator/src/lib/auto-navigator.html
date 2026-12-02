@@ -14,6 +14,31 @@
   </svg>
 </ng-template>
 
+<ng-template #microphoneButton>
+  @if (hasMicrophone) {
+    <button
+      class="anv-toolbar-icon anv-mic-icon"
+      type="button"
+      [attr.aria-label]="microphone.state() === 'recording' ? 'Finish voice question' : 'Microphone'"
+      [attr.aria-pressed]="microphone.state() === 'recording'"
+      (click)="toggleMicrophone()"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="12" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
+      </svg>
+    </button>
+  }
+</ng-template>
+
+<ng-template #microphoneStatus>
+  @if (microphone.state() === 'recording') {
+    <span role="status">Recording question…</span>
+  } @else if (microphone.state() === 'transcribing') {
+    <span role="status">Transcribing question…</span>
+  }
+</ng-template>
+
 <button
   class="anv-launcher"
   [class.anv-launcher-behind-modal]="modal()"
@@ -80,6 +105,8 @@
         <p class="anv-notice" role="status">{{ notice() }}</p>
       }
       <div class="anv-request-footer">
+        <ng-container [ngTemplateOutlet]="microphoneButton" />
+        <ng-container [ngTemplateOutlet]="microphoneStatus" />
         <kbd title="Ctrl or Command + Enter">⌘ Enter</kbd>
         <button class="anv-primary anv-explain" type="submit" [disabled]="!canExplain()">
           <ng-container [ngTemplateOutlet]="sparkles" /> {{ submitLabel }}
@@ -204,12 +231,7 @@
       }
     </span>
     <div class="anv-toolbar-controls">
-      <span class="anv-toolbar-icon anv-mic-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24">
-          <rect x="9" y="3" width="6" height="12" rx="3" />
-          <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
-        </svg>
-      </span>
+      <ng-container [ngTemplateOutlet]="microphoneButton" />
       <button
         class="anv-toolbar-icon"
         type="button"
@@ -260,6 +282,7 @@
         <p class="anv-notice" role="status">{{ voiceNotice() }}</p>
       }
       @if (followUp()) {
+        <ng-container [ngTemplateOutlet]="microphoneStatus" />
         <form (submit)="$event.preventDefault(); submitFollowUp()">
           <input
             #question
@@ -292,11 +315,38 @@
 @if (feedback()) {
   <section class="anv-panel anv-feedback" role="dialog" aria-label="Explanation feedback">
     <h2>Was this explanation helpful?</h2>
+    @if (presentationRecap()) {
+      <p>{{ presentationRecap() }}</p>
+    }
     @if (narration()) {
       <p>{{ narration() }}</p>
     }
     @if (voiceNotice()) {
       <p class="anv-notice">{{ voiceNotice() }}</p>
+    }
+    @if (topicChoices(); as choices) {
+      <p>{{ choices.module ? 'Explore all features or choose one.' : 'Explore a related feature.' }}</p>
+      <div class="anv-actions anv-topic-actions">
+        @if (choices.module && choices.topics.length > 1) {
+          <button type="button" (click)="exploreTopics(choices.topics)">All features</button>
+        }
+        @for (choice of choices.topics; track choice.id) {
+          <button type="button" (click)="exploreTopics([choice])">{{ choice.label }}</button>
+        }
+        <button type="button" (click)="open()">Ask another question</button>
+      </div>
+    }
+    @if (offeredWorkflow(); as offered) {
+      <div class="anv-actions">
+        <button type="button" (click)="startWorkflow(offered.featureId, offered.workflowId, 'guide')">
+          Start guide
+        </button>
+        @if (offered.demo) {
+          <button type="button" (click)="startWorkflow(offered.featureId, offered.workflowId, 'demo')">
+            Run demo
+          </button>
+        }
+      </div>
     }
     <div class="anv-actions">
       <button type="button" class="anv-primary" (click)="markHelpful()">Yes, Helpful</button>

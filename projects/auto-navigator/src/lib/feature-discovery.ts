@@ -1,14 +1,31 @@
 import type {
   NavigatorConfig,
+  NavigatorFeature,
+  NavigatorHostBridge,
   NavigatorKnowledge,
   NavigatorLocation,
   NavigatorStep,
 } from './contracts';
 import { approvedFeatures, registered, safeText, verifiedWorkflow } from './policy';
 
-interface RequestOption {
+export interface RequestOption {
   id: string;
   label: string;
+}
+
+export function relatedTopics(
+  knowledge: NavigatorKnowledge,
+  host: NavigatorHostBridge,
+  feature: NavigatorFeature,
+): { module: boolean; topics: RequestOption[] } {
+  const module = knowledge.modules.find(({ id }) => feature.id === `module-${id}`);
+  const ids = new Set([...(module?.featureIds ?? []), ...(feature.relatedFeatureIds ?? [])]);
+  ids.delete(feature.id);
+  const topics = approvedFeatures(knowledge, host).flatMap(({ id, name }) => {
+    const label = ids.has(id) && safeText(name, 120);
+    return label ? [{ id, label }] : [];
+  });
+  return { module: !!module, topics };
 }
 
 interface WorkflowPreview extends RequestOption {

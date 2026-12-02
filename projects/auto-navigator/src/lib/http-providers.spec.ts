@@ -34,3 +34,14 @@ it('rejects malformed brain responses before passing them to the walkthrough', a
     'invalid Navigator decision',
   );
 });
+
+it('supports a same-origin endpoint and opt-in multipart transcription', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ text: 'Where are settings?' }));
+  vi.stubGlobal('fetch', fetch);
+  const providers = createNavigatorHttpProviders({ endpoint: '/api/auto-navigator/', voiceInput: true });
+  await expect(providers.transcription!.transcribe(new Blob(['audio']), new AbortController().signal))
+    .resolves.toBe('Where are settings?');
+  expect(fetch.mock.calls[0][0]).toBe('/api/auto-navigator/transcribe');
+  expect(fetch.mock.calls[0][1].body.get('audio').size).toBe(5);
+  expect(() => createNavigatorHttpProviders({ endpoint: '//example.invalid/api' })).toThrow('same-origin');
+});

@@ -546,3 +546,11 @@ textarea:focus {
     transition: none;
   }
 }
+.anv-mic-icon[aria-pressed='true'] {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.anv-topic-actions {
+  flex-wrap: wrap;
+}

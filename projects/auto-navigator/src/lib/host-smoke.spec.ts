@@ -1,19 +1,24 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { AutoNavigatorComponent } from 'auto-navigator';
-import { navigatorProvider } from '../../../../examples/host-smoke-test/navigator.config';
+import { NavigatorSmokeComponent } from '../../../../examples/host-smoke-test/navigator-smoke.component';
 import type { NavigatorBrainRequest } from 'auto-navigator';
 
 @Component({
-  imports: [AutoNavigatorComponent],
-  templateUrl: '../../../../examples/host-smoke-test/navigator-header.fragment.html',
+  imports: [NavigatorSmokeComponent],
+  template: `
+    <button type="button">Host settings</button>
+    @if (navigatorEnabled()) {
+      <app-navigator-smoke />
+    }
+  `,
 })
-class SmokeHost {}
+class SmokeHost {
+  readonly navigatorEnabled = signal(true);
+}
 
 async function mountSmokeHost() {
   await TestBed.configureTestingModule({
     imports: [SmokeHost],
-    providers: [navigatorProvider],
   }).compileComponents();
   const fixture = TestBed.createComponent(SmokeHost);
   fixture.detectChanges();
@@ -24,6 +29,23 @@ async function mountSmokeHost() {
 
 describe('Host smoke example', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('unmounts Navigator without removing host controls and can mount it again', async () => {
+    const { fixture, host, navigator } = await mountSmokeHost();
+    const hostButton = host.querySelector('button');
+    expect(hostButton?.textContent).toBe('Host settings');
+
+    fixture.componentInstance.navigatorEnabled.set(false);
+    fixture.detectChanges();
+    expect(host.querySelector('auto-navigator')).toBeNull();
+    expect(host.querySelector('button')).toBe(hostButton);
+
+    fixture.componentInstance.navigatorEnabled.set(true);
+    fixture.detectChanges();
+    const remounted = host.querySelector('auto-navigator')?.shadowRoot;
+    expect(remounted).not.toBe(navigator);
+    expect(remounted?.querySelector<HTMLButtonElement>('.anv-launcher')?.disabled).toBe(false);
+  });
 
   function mockBrain() {
     vi.stubGlobal(

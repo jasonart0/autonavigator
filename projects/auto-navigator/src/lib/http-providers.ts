@@ -1,46 +1,67 @@
 import type {
   NavigatorBrainDecision,
   NavigatorBrainProvider,
+  NavigatorTranscriptionProvider,
   NavigatorVoiceProvider,
 } from './contracts';
 import { providerErrorCode } from './provider-errors';
 
 /** Connects Navigator to its authenticated, same-origin host backend routes. */
-export function createNavigatorHttpProviders(): {
+export function createNavigatorHttpProviders(
+  options: { endpoint?: string; voiceInput?: boolean } = {},
+): {
   brain: NavigatorBrainProvider;
   voice: NavigatorVoiceProvider;
+  transcription?: NavigatorTranscriptionProvider;
 } {
-  async function post(path: string, data: unknown, signal: AbortSignal): Promise<Response> {
-    const response = await fetch(path, {
+  const endpoint = (options.endpoint ?? '/api/navigator').replace(/\/$/, '');
+  if (!/^(?:\/[a-zA-Z0-9_-]+)+$/.test(endpoint))
+    throw new Error('Navigator requires a same-origin API path.');
+
+  async function post(route: string, data: unknown, signal: AbortSignal): Promise<Response> {
+    const form = data instanceof FormData;
+    const response = await fetch(`${endpoint}/${route}`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'error',
       cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      headers: form ? undefined : { 'Content-Type': 'application/json' },
+      body: form ? data : JSON.stringify(data),
       signal,
     });
     if (response.ok) return response;
     const failure: unknown = await response.json().catch(() => null);
     const code = providerErrorCode(failure);
     const error = new Error('The host Navigator service is unavailable.');
-    if (code === 'NAVIGATOR_OPENAI_KEY_MISSING' || code === 'NAVIGATOR_OPENAI_KEY_INVALID')
+    if (code === 'NAVIGATOR_OPENAI_KEY_MISSING' || code === 'NAVIGATOR_OPENAI_KEY_INVALID' ||
+        code === 'NAVIGATOR_BUDGET_EXCEEDED' || code === 'NAVIGATOR_RATE_LIMIT')
       throw Object.assign(error, { code });
+    if (response.status === 429) throw Object.assign(error, { code: 'NAVIGATOR_RATE_LIMIT' });
     throw error;
   }
 
   return {
     brain: {
       async explain(request, signal) {
-        const response = await post('/api/navigator/explain', request, signal);
+        const response = await post('explain', request, signal);
         return readDecision(await response.json());
       },
     },
     voice: {
       async synthesize(request, signal) {
-        return (await post('/api/navigator/speech', request, signal)).blob();
+        return (await post('speech', request, signal)).blob();
       },
     },
+    transcription: options.voiceInput ? {
+      async transcribe(audio, signal) {
+        const form = new FormData();
+        form.append('audio', audio, 'question');
+        const value: unknown = await (await post('transcribe', form, signal)).json();
+        if (!value || typeof value !== 'object' || !('text' in value) || typeof value.text !== 'string')
+          throw new Error('The host returned an invalid transcript.');
+        return value.text;
+      },
+    } : undefined,
   };
 }
 
@@ -62,7 +83,7 @@ function readDecision(value: unknown): NavigatorBrainDecision {
   ) {
     throw new Error('The host returned an invalid Navigator decision.');
   }
-  for (const field of ['explanation', 'featureId', 'workflowId'] as const) {
+  for (const field of ['explanation', 'closing', 'featureId', 'workflowId'] as const) {
     if (field in value && typeof (value as Record<string, unknown>)[field] !== 'string')
       throw new Error('The host returned an invalid Navigator decision.');
   }
@@ -73,5 +94,7 @@ function readDecision(value: unknown): NavigatorBrainDecision {
   ) {
     throw new Error('The host returned an invalid Navigator decision.');
   }
+  if ('exploreAll' in value && typeof value.exploreAll !== 'boolean')
+    throw new Error('The host returned an invalid Navigator decision.');
   return value as NavigatorBrainDecision;
 }

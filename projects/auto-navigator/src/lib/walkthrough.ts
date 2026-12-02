@@ -9,12 +9,20 @@ import type {
   NavigatorStep,
   NavigatorWorkflow,
 } from './contracts';
-import { approvedContext, approvedFeatures, permitted, safeText, verifiedWorkflow } from './policy';
+import {
+  approvedContext,
+  approvedFeatures,
+  permitted,
+  safeText,
+  verifiedPresentationDemo,
+  verifiedWorkflow,
+} from './policy';
 import { bounded, waitForTrustedAction } from './runtime';
 
 interface WalkthroughSession {
   id: string;
   mode: NavigatorMode;
+  presentationDemo?: boolean;
   signal: AbortSignal;
   host: NavigatorHostBridge;
   brain?: NavigatorBrainProvider;
@@ -43,7 +51,7 @@ export async function runWalkthrough(
   const verify = async (step: NavigatorStep) => {
     const knowledge = await session.knowledge();
     signal.throwIfAborted();
-    verifyStep(knowledge, host, feature.id, workflow.id, step);
+    verifyStep(knowledge, host, feature.id, workflow.id, step, session.presentationDemo);
     return knowledge;
   };
   for (const [index, step] of workflow.steps.entries()) {
@@ -52,7 +60,7 @@ export async function runWalkthrough(
       await bounded(signal, (cancel) =>
         session.whenReady(() => {
           cancel.throwIfAborted();
-          verifyStep(initial, host, feature.id, workflow.id, step);
+          verifyStep(initial, host, feature.id, workflow.id, step, session.presentationDemo);
           cancel.throwIfAborted();
           return navigate.call(host, step.screenId, cancel);
         }),
@@ -106,7 +114,7 @@ export async function runWalkthrough(
       await bounded(signal, (cancel) =>
         session.whenReady(() => {
           cancel.throwIfAborted();
-          verifyStep(latest, host, feature.id, workflow.id, step);
+          verifyStep(latest, host, feature.id, workflow.id, step, session.presentationDemo);
           if (!session.control(step)) throw new Error('The control changed.');
           cancel.throwIfAborted();
           return execute.call(host, action, cancel);
@@ -162,13 +170,16 @@ function verifyStep(
   featureId: string,
   workflowId: string,
   step: NavigatorStep,
+  presentationDemo?: boolean,
 ): void {
   const feature = approvedFeatures(knowledge, host).find((item) => item.id === featureId);
-  const latest =
+  const workflow =
     feature &&
-    verifiedWorkflow(knowledge, host, feature, workflowId)?.steps.find(
-      (item) => item.id === step.id,
-    );
+    (presentationDemo
+      ? verifiedPresentationDemo(knowledge, host, feature)
+      : verifiedWorkflow(knowledge, host, feature, workflowId));
+  const latest =
+    workflow?.id === workflowId ? workflow.steps.find((item) => item.id === step.id) : undefined;
   if (
     !latest ||
     latest.screenId !== step.screenId ||

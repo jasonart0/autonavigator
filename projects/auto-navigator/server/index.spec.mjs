@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { env } from 'node:process';
 import { test } from 'node:test';
-import { createNavigatorOpenAI } from './index.mjs';
+import { createNavigatorOpenAI, NavigatorOpenAIError } from './index.mjs';
 
 const input = {
   request: 'Add Lead',
@@ -51,6 +54,27 @@ test('does not fall back to the host shared key', (context) => {
   assert.throws(createNavigatorOpenAI, { code: 'NAVIGATOR_OPENAI_KEY_MISSING' });
 });
 
+test('loads dedicated settings from a local file without changing process env', async (context) => {
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL', undefined);
+  const directory = mkdtempSync(join(tmpdir(), 'navigator-env-'));
+  context.after(() => rmSync(directory, { recursive: true }));
+  const envFile = join(directory, '.env');
+  writeFileSync(envFile, 'OPENAI_API_KEY=fake-shared\n');
+  assert.throws(() => createNavigatorOpenAI({ envFile }), { code: 'NAVIGATOR_OPENAI_KEY_MISSING' });
+  writeFileSync(envFile, [
+    'AUTO_NAVIGATOR_OPENAI_API_KEY="fake-local-key"',
+    'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL=local-model',
+  ].join('\n'));
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => decisionResponse());
+  await createNavigatorOpenAI({ envFile }).explain(input);
+  const [, request] = fetchMock.mock.calls[0].arguments;
+  assert.equal(request.headers.Authorization, 'Bearer fake-local-key');
+  assert.equal(JSON.parse(request.body).model, 'local-model');
+  assert.equal(env.AUTO_NAVIGATOR_OPENAI_API_KEY, undefined);
+  assert.equal(env.AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL, undefined);
+});
+
 test('uses only the dedicated key for the two fixed OpenAI endpoints', async (context) => {
   configureEnv(context, 'OPENAI_API_KEY', 'fake-shared-test-key');
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-navigator-test-key');
@@ -77,6 +101,9 @@ test('uses only the dedicated key for the two fixed OpenAI endpoints', async (co
     ],
   );
   assert.equal(JSON.parse(requests[0].init.body).tools, undefined);
+  assert.equal(JSON.parse(requests[0].init.body).model, 'gpt-5.4-mini');
+  assert.equal(JSON.parse(requests[0].init.body).max_output_tokens, 1_600);
+  assert.deepEqual(JSON.parse(requests[0].init.body).reasoning, { effort: 'low' });
   assert.equal(JSON.parse(requests[1].init.body).response_format, 'mp3');
 });
 
@@ -126,4 +153,70 @@ test('rejects a workflow or step order outside the host-approved input', async (
   await assert.rejects(() => client.explain(input), /outside the approved Navigator catalogue/);
   mock.mock.mockImplementation(async () => decisionResponse({ featureId: 'unregistered' }));
   await assert.rejects(() => client.explain(input), /outside the approved Navigator catalogue/);
+});
+
+test('returns a recommendation without requiring a workflow and sends configured reasoning effort', async (context) => {
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
+    decisionResponse({
+      intent: 'recommendation',
+      featureId: 'leads',
+      workflowId: null,
+      proposedStepIds: null,
+      closing: 'Use Leads to organize follow-ups.',
+    }),
+  );
+  const client = createNavigatorOpenAI({ apiKey: 'fake', brainModel: 'host-mini', reasoningEffort: 'low' });
+  assert.deepEqual(await client.explain(input), {
+    intent: 'recommendation',
+    featureId: 'leads',
+    closing: 'Use Leads to organize follow-ups.',
+  });
+  assert.deepEqual(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).reasoning, { effort: 'low' });
+});
+
+test('transcribes authorized audio using multipart and applies the host budget before fetching', async (context) => {
+  const audio = new Blob(['synthetic audio'], { type: 'audio/webm; codecs=opus' });
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => Response.json({ text: 'Where are settings?' }));
+  const client = createNavigatorOpenAI({ apiKey: 'fake', beforeRequest: (operation) => {
+    assert.equal(operation, 'audio/transcriptions');
+  } });
+  assert.equal(await client.transcribe(audio), 'Where are settings?');
+  const [url, request] = fetchMock.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions');
+  assert.equal(request.body.get('model'), 'gpt-transcribe');
+  assert.equal(request.body.get('file').name, 'question.webm');
+  assert.equal(request.headers['Content-Type'], undefined);
+  const blocked = createNavigatorOpenAI({ apiKey: 'fake', beforeRequest: () => {
+    throw new NavigatorOpenAIError('NAVIGATOR_BUDGET_EXCEEDED', 'Blocked by host budget');
+  } });
+  await assert.rejects(() => blocked.transcribe(audio), { code: 'NAVIGATOR_BUDGET_EXCEEDED' });
+  assert.equal(fetchMock.mock.calls.length, 1);
+});
+
+test('accepts only the named function proposal and reports counts without question text', async (context) => {
+  const usage = [];
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'completed',
+    usage: { input_tokens: 80, output_tokens: 12 },
+    output: [{
+      type: 'function_call',
+      name: 'propose_navigator_decision',
+      arguments: JSON.stringify({ intent: 'explanation', featureId: 'leads' }),
+    }],
+  }));
+  const client = createNavigatorOpenAI({ apiKey: 'fake', useFunctionTool: true, onUsage: (event) => usage.push(event) });
+  assert.equal((await client.explain(input)).featureId, 'leads');
+  const payload = JSON.parse(fetchMock.mock.calls[0].arguments[1].body);
+  assert.deepEqual(payload.tool_choice, { type: 'function', name: 'propose_navigator_decision' });
+  assert.equal(payload.tools.length, 1);
+  assert.equal(payload.tools[0].strict, true);
+  assert.equal(payload.parallel_tool_calls, false);
+  assert.equal(usage[0].inputTokens, 80);
+  assert.equal(usage[0].outputTokens, 12);
+  assert.equal(JSON.stringify(usage[0]).includes(input.request), false);
+  fetchMock.mock.mockImplementation(async () => Response.json({
+    status: 'completed',
+    output: [{ type: 'function_call', name: 'unexpected', arguments: '{}' }],
+  }));
+  await assert.rejects(() => client.explain(input), /approved Navigator proposal/);
 });

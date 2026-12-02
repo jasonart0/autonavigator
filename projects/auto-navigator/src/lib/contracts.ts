@@ -29,15 +29,28 @@ export interface NavigatorWorkflow {
   expectedResult?: string;
 }
 
+/** Host-authored speech. Use {applicationName} and {featureName} for labels. */
+export interface NavigatorNarrationLines {
+  intro?: string;
+  outro?: string;
+}
+
 export interface NavigatorFeature {
   id: string;
   name: string;
   description: string;
   keywords?: readonly string[];
   benefit?: string;
+  options?: readonly string[];
+  limitations?: readonly string[];
+  relatedFeatureIds?: readonly string[];
   permission?: string;
   location?: NavigatorLocation;
   workflows?: readonly NavigatorWorkflow[];
+  presentation?: NavigatorNarrationLines & {
+    /** Approved demo for typed explanations. Every step must be read-only and allow Demo. */
+    demoWorkflowId?: string;
+  };
 }
 
 export interface NavigatorKnowledge {
@@ -46,6 +59,17 @@ export interface NavigatorKnowledge {
   screens: readonly { id: string; name: string }[];
   controls: readonly { id: string; screenId: string; label: string; permission?: string }[];
   features: readonly NavigatorFeature[];
+}
+
+/** Public product metadata from the host's authorized module registry. */
+export interface NavigatorModuleSummary {
+  id: string;
+  name: string;
+  description?: string;
+  keywords?: readonly string[];
+  permission?: string;
+  location?: NavigatorLocation;
+  presentation?: NavigatorNarrationLines;
 }
 
 /** Identifiers only. The library intersects these with the approved catalogue. */
@@ -59,18 +83,26 @@ export interface NavigatorBrainRequest {
   request: string;
   mode: NavigatorMode;
   applicationName: string;
+  applicationDescription?: string;
+  catalogueVersion?: string;
   context: NavigatorScreenContext;
   features: readonly {
     id: string;
     name: string;
     description: string;
+    keywords?: readonly string[];
     benefit?: string;
+    options?: readonly string[];
+    limitations?: readonly string[];
+    relatedFeatureIds?: readonly string[];
     moduleNames: readonly string[];
     workflows: readonly {
       id: string;
       name?: string;
       description: string;
       stepIds: readonly string[];
+      /** Approved educational text, independent of the execution plan. */
+      instructions?: readonly string[];
     }[];
     hasLocation: boolean;
   }[];
@@ -83,6 +115,9 @@ export interface NavigatorBrainRequest {
 export interface NavigatorBrainDecision {
   intent: NavigatorIntent;
   explanation?: string;
+  closing?: string;
+  /** A module overview with an explicit request to explore all accessible features. */
+  exploreAll?: boolean;
   featureId?: string;
   workflowId?: string;
   /** When supplied, the complete ordered list must match the selected approved workflow. */
@@ -107,6 +142,10 @@ export interface NavigatorBrainProvider {
 
 export interface NavigatorVoiceProvider {
   synthesize(request: { text: string; language?: string }, signal: AbortSignal): Promise<Blob>;
+}
+
+export interface NavigatorTranscriptionProvider {
+  transcribe(audio: Blob, signal: AbortSignal): Promise<string>;
 }
 
 export interface NavigatorActionContext {
@@ -142,10 +181,21 @@ export interface NavigatorHostBridge {
   ): Promise<NavigatorCompletion | null>;
   cancel?(sessionId: string): void;
   onAccessChanged?(refresh: () => void): () => void;
+  /** Notify Navigator when catalogue content or its version changes. */
+  onKnowledgeChanged?(refresh: () => void): () => void;
 }
 
 export interface NavigatorConfig {
   applicationName: string;
+  applicationDescription?: string;
+  /** Same-origin base path for the authenticated backend. */
+  apiEndpoint?: string;
+  /** Requires an authorized transcription route and browser consent. */
+  voiceInput?: boolean;
+  /** Allow typed location questions to navigate to registered targets. */
+  navigateOnLocation?: boolean;
+  /** Maximum duration of one explanation or walkthrough. */
+  sessionTimeoutMs?: number;
   navigatorName?: string;
   launcherLabel?: string;
   submitLabel?: string;
@@ -158,9 +208,12 @@ export interface NavigatorConfig {
   branding?: { primaryColor?: string; darkColor?: string; logoUrl?: string };
   /** Guide is the default. Demo requires explicit host action approval. */
   defaultMode?: NavigatorMode;
+  /** Defaults for a narrated explanation, with opt-in read-only demos. */
+  presentation?: NavigatorNarrationLines & { demoOnExplain?: boolean };
   hostBridge: NavigatorHostBridge;
   providers?: {
     brain?: NavigatorBrainProvider;
     voice?: NavigatorVoiceProvider;
+    transcription?: NavigatorTranscriptionProvider;
   };
 }

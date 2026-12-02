@@ -6,43 +6,62 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.3.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.5.0.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.4.3-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.5.0-ng19.0.tgz"
 ```
 
-Add `AutoNavigatorComponent` to the standalone host layout's `imports` and mount one instance:
+Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
+the bridge and catalogue in this folder. In this example, `AppNavigatorBridge` implements
+`NavigatorHostBridge` using the host's session, permissions, and app services.
 
-```html
-<auto-navigator />
-```
-
-Add one provider to your existing application configuration. This example uses the host application's own services:
+In `src/app/navigator/navigator.config.ts`, define the frontend provider:
 
 ```ts
 import { inject } from '@angular/core';
-import { createNavigatorHttpProviders, provideAutoNavigator } from 'auto-navigator';
+import { provideAutoNavigator } from 'auto-navigator';
 import { AppNavigatorBridge } from './app-navigator-bridge';
 
 export const navigatorProvider = provideAutoNavigator(() => ({
   applicationName: 'Maximus',
-  navigatorName: 'Maximus Navigator',
-  launcherLabel: 'Auto Navigator',
-  submitLabel: 'Explain',
-  textareaLabel: 'What can I help you with?',
-  placeholder: 'What would you like to do in Maximus?',
-  features: { leads: true, settings: true, reports: false },
-  branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
-  locale: 'en-US',
-  preferredLanguage: 'en',
-  defaultMode: 'guide',
+  applicationDescription: 'Practice management and documentation.',
+  apiEndpoint: '/api/auto-navigator',
   hostBridge: inject(AppNavigatorBridge),
-  providers: createNavigatorHttpProviders(),
 }));
 ```
 
-Include `navigatorProvider` in your existing Angular `ApplicationConfig.providers` array.
+In `src/app/navigator/app-navigator.component.ts`, mount the library with that provider:
+
+```ts
+import { Component } from '@angular/core';
+import { AutoNavigatorComponent } from 'auto-navigator';
+import { AppNavigatorBridge } from './app-navigator-bridge';
+import { navigatorProvider } from './navigator.config';
+
+@Component({
+  selector: 'app-navigator',
+  standalone: true,
+  imports: [AutoNavigatorComponent],
+  providers: [AppNavigatorBridge, navigatorProvider],
+  template: '<auto-navigator />',
+})
+export class AppNavigatorComponent {}
+```
+
+Add `AppNavigatorComponent` to the standalone host layout's `imports`, then mount it once in
+the layout template:
+
+```html
+<app-navigator />
+```
+
+Connect [module discovery](#discover-modules-from-the-host) and register any
+[approved workflows](#register-approved-workflows) in the bridge. Connect the
+[backend routes](#browser-adapters). If you already mounted `<auto-navigator />` directly,
+replace it with the wrapper, swap the layout import, and remove the old Navigator-specific
+provider entry and import from `app.config.ts`.
+
 Use `branding` to customize the colors and logo. Navigator renders its UI in a shadow root
 with private `anv-` classes. If a UI test locates internal Navigator elements, query inside
 `auto-navigator.shadowRoot`. Host controls registered in `NavigatorHostBridge` stay in the host DOM.
@@ -55,19 +74,63 @@ In `features`, use the feature IDs returned by the host bridge. When the map is 
 features explicitly set to `true` can be browsed, matched, or run. Omit the map to use all features
 the current user is allowed to access. Host permissions still apply to every enabled feature.
 
-### Run a local smoke test
+## Disable or remove Navigator
 
-Copy [`navigator.config.ts`](../examples/host-smoke-test/navigator.config.ts) into the host's
-`src/app`. This file contains both the provider and the development-only smoke-test bridge.
-Add `import { navigatorProvider } from './navigator.config';` to `app.config.ts` and append
-`navigatorProvider` to its provider list. If you already have a Navigator provider, use the
-fixture in its place for the test.
+To disable it temporarily, wrap `<app-navigator />` in an Angular `@if` using your host's
+existing feature flag. When the flag is off, Angular does not mount the wrapper or its
+component-scoped providers. Keep any backend rollout restrictions in the backend's authorization
+rules.
 
-Add `import { AutoNavigatorComponent } from 'auto-navigator';` to your standalone header
-component and append `AutoNavigatorComponent` to its `imports`. Copy the full
-[`navigator-header.fragment.html`](../examples/host-smoke-test/navigator-header.fragment.html)
-into the header template. If you installed the earlier fixture, replace its Settings button and
-Navigator markup with this fragment so the IDs and Navigator instance occur once.
+To remove Navigator completely:
+
+1. Remove `<app-navigator />` and remove the wrapper from the layout's TypeScript imports
+   and Angular `imports`. Remove the Navigator folder and any Navigator-only control markers
+   you added to host templates. Keep the underlying controls and their handlers.
+2. Remove Navigator-only backend routes, adapter imports, and proxy rules. Remove the
+   `AUTO_NAVIGATOR_OPENAI_*` entries from the existing backend environment and deployment
+   secrets. Keep the shared environment file.
+3. Run `npm.cmd uninstall auto-navigator` in the frontend and in a separate backend project if
+   you installed it there. Build the host and check that its normal controls still work.
+
+## Explain and narrate a demo
+
+Keep the feature and settings files in a folder owned by your integration, for example
+`src/app/AI/navigator/`. Copy [`navigator.settings.ts`](../examples/narrated-demo/navigator.settings.ts)
+for the application name and presentation defaults. Copy
+[`navigator.modules.ts`](../examples/narrated-demo/navigator.modules.ts) for the AI Scribe example.
+In your frontend provider, spread `navigatorSettings` alongside `hostBridge` and
+`apiEndpoint: '/api/auto-navigator'`. Mount the same standalone wrapper in a header,
+sidebar, or layout of your choice.
+
+Register `aiScribeFeature` in the catalogue returned by your authorized host bridge. Map the
+sample's screen, control, permission, and completion IDs to a preview that uses synthetic data.
+Set `presentation.intro` and `presentation.outro` per feature. Module summaries also accept
+those lines. The variables `{applicationName}` and `{featureName}` resolve to the host and feature
+names. Keep the application name in the intro or outro if you want it spoken.
+
+With `presentation.demoOnExplain: true`, use **Explain & demo** and ask “How does AI Scribe
+work?” Navigator narrates the intro and short answer, runs the feature's designated demo, and
+reads the closing line after the host confirms the preview. Automatic demos require a
+`demoWorkflowId` and every step must have `risk: 'read'` and `allowDemo: true`. Use a preview
+that only opens or highlights sample content. Saving, recording, or submitting still requires
+an explicitly selected workflow and host confirmation.
+
+The library supplies the UI, playback, and server adapter. Connect the authenticated
+`explain` and `speech` routes under the configured API base path to that adapter. When authorizing
+speech, allow the verified intro and answer spoken together, verified demo instructions and
+result, and the resolved closing line. Keep the existing host speech policy and leave the
+OpenAI key in the backend's existing environment. The default mini models are
+`gpt-5.4-mini` for the short answer and `gpt-4o-mini-tts` for voice.
+
+## Run a local smoke test
+
+Copy the three fixture files into the same folder in your host:
+[`navigator-smoke.component.ts`](../examples/host-smoke-test/navigator-smoke.component.ts),
+[`navigator.config.ts`](../examples/host-smoke-test/navigator.config.ts), and
+[`navigator-header.fragment.html`](../examples/host-smoke-test/navigator-header.fragment.html).
+Import `NavigatorSmokeComponent` into the standalone layout and mount `<app-navigator-smoke />`
+in place of any existing Navigator mount while testing. To remove the fixture, delete its layout
+tag and import, then delete the three fixture files.
 
 Wire the two backend routes below, then run the host in development mode and open Navigator:
 
@@ -82,6 +145,73 @@ Wire the two backend routes below, then run the host in development mode and ope
 The fixture uses a prefilled sample and page-local state. Its browser adapters use the host
 backend for explanations and explicit workflow requests. For actual leads, use the host's
 authorized bridge and save service.
+
+## Discover modules from the host
+
+Use the same module registry or menu service that the host already uses to decide which
+modules the signed-in user can see. Have the bridge read that source whenever Navigator
+loads knowledge. If the host menu is nested, flatten its authorized module entries before
+mapping them. Give each entry a stable ID and a product label, and include approved
+descriptions and search terms where available.
+
+```ts
+import { extendNavigatorKnowledge } from 'auto-navigator';
+
+// NavigatorHostBridge.loadKnowledge. Use the host's existing registry and access checks.
+async function loadKnowledge(signal: AbortSignal) {
+  const modules = await readModulesAllowedForCurrentUser(signal);
+  return extendNavigatorKnowledge(existingCatalogue, modules.map((module) => ({
+    id: module.id,
+    name: module.label,
+    description: module.helpDescription,
+    keywords: module.searchTerms,
+    permission: module.permission,
+  })));
+}
+```
+
+Use an empty catalogue with a version and empty arrays if the host has no registered
+controls or workflows yet. To discover every authorized module, omit the optional
+`features` allowlist or include the generated IDs (`module-<id>`). Navigator searches
+across the current catalogue when the user types a question. For large catalogues, the
+browser prioritizes matches by name, module, keywords, and description before taking the
+60 candidates sent to the browser provider. A registry entry without a description provides
+its label and availability. Supply help descriptions and approved feature or workflow
+instructions for questions about how to use the module.
+
+`createNavigatorKnowledgeLoader({ catalogue, routes })` optionally combines your live
+catalogue with registered Angular route metadata under `data.autoNavigator`. Each participating
+route can provide a static `{ id, name, description, permission }` overview. Pass already
+registered child routes from the host when a lazy feature becomes available. The loader never
+activates routes to discover them. Expose a host `onKnowledgeChanged` subscription for
+catalogue, permissions, and version updates. Use the same authorized catalogue on the backend.
+Set `navigateOnLocation: true` to allow read-only location questions to navigate and highlight
+a registered, authorized control.
+
+On the backend, authenticate each request, sanitize question text, and rebuild the candidate
+features from the same authoritative, permission-filtered product metadata before calling
+OpenAI. Use `module-<id>` for module summaries to match the browser catalogue. If you use
+browser candidate IDs for a focused question or selected topic, intersect them with the
+server's authorized catalogue and use the resulting scope.
+Forward approved descriptions, search terms, and any verified workflow instruction text.
+Keep patient records, identifiers, form
+values, screenshots, and raw page content out of the provider request. The key authorizes
+the API call. The model uses the supplied metadata as context for that request. Registry
+updates are picked up the next time knowledge loads.
+
+### Migrating the EHR Patient Search integration
+
+In the host's `ehr-navigator.config.ts`, replace the single-feature catalogue loader with
+the registry-backed loader above. Replace the Patient Search-only request rewrite with
+the EHR's reviewed question sanitizer, so safe questions retain the module and task the
+user asked about. In the host's `tools/navigator/local.mjs` test adapter, replace the single
+allowed question and fixed feature array with the authenticated catalogue flow above.
+Use `createNavigatorOpenAI()` after loading the existing backend environment. Keep the
+registered Patient Search workflow if you still want its guided walkthrough.
+
+Test questions about at least two accessible modules from a different screen, then test a
+module the signed-in role cannot access. An explanation should leave the current screen
+unchanged. Test the explicit workflow button separately.
 
 ## Register approved workflows
 
@@ -98,7 +228,7 @@ Each executable step declares a completion signal and a risk. `readCompletionRev
 ### Example: Add Lead
 
 Register a `Leads` feature with permission `leads:create`, then register its workflow with the
-name `Add a lead`. Typed prompts only explain approved features and workflows. **Start guide**
+name `Add a lead`. Typed prompts explain this workflow. **Start guide**
 and **Run workflow** are explicit selections. Both require a successful backend reply with
 `intent: 'workflow'` and the same approved feature and workflow IDs.
 
@@ -145,9 +275,19 @@ Call the registered `onAccessChanged` listener when the user's session or author
 
 ## Browser adapters
 
-`providers: createNavigatorHttpProviders()` connects to the host's authenticated, same-origin
-`POST /api/navigator/explain` and `POST /api/navigator/speech` routes. Replace the old manual
-adapters with this factory so key errors from the backend appear in the request dialog.
+`apiEndpoint: '/api/auto-navigator'` connects to the host's authenticated, same-origin
+`POST /api/auto-navigator/explain` and `POST /api/auto-navigator/speech` routes. Use your existing
+endpoint base path or supply custom providers if the host must attach a bearer token. The
+default fetch adapter sends same-origin cookies. `createNavigatorHttpProviders()` retains the
+original `/api/navigator` default.
+
+Enable `voiceInput: true` only after adding an authenticated `POST <apiEndpoint>/transcribe`
+route. It accepts multipart field `audio` and returns `{ text }`. Enforce consent and role
+authorization, cap the body before parsing, and pass the approved recording to
+`getNavigatorAI().transcribe(audio, signal)`. Audio is limited to 20 seconds in the browser and
+4 MiB before forwarding to OpenAI. The transcript fills the prompt for review before Explain.
+For EHR deployments, enable capture only where users can ask product questions without
+recording patient or clinical content. This route is optional.
 
 ## Configure a dedicated OpenAI key on the host backend
 
@@ -157,9 +297,15 @@ the backend service handling Navigator routes when you need isolation from other
 code. Code sharing the same backend process can read its environment variables.
 [OpenAI project and key permissions](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
 
-Copy [`.env.example`](../examples/host-smoke-test/.env.example) to `.env` in the host backend
-project and set `AUTO_NAVIGATOR_OPENAI_API_KEY`. Keep `.env` gitignored and load it with the
-backend's existing environment loader. Alternatively, set it in the backend PowerShell session:
+Add `AUTO_NAVIGATOR_OPENAI_API_KEY` to the host backend's existing `.env` or secret store.
+Use the host's existing environment loader and initialize the adapter after the variables are
+loaded. Keep the key out of Angular's `environment.ts`, `navigator.config.ts`, and browser bundles.
+The [example variable list](../examples/host-smoke-test/.env.example) shows which entries to add.
+If migrating from `createNavigatorOpenAI({ envFile: ... })`, move the Navigator variables
+into the existing environment, remove the `envFile` option from the host call, and remove
+the old Navigator-only file once the adapter is reading the shared backend environment.
+
+To set the key directly in the backend PowerShell session:
 
 ```powershell
 $env:AUTO_NAVIGATOR_OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Auto Navigator OpenAI API key' -AsSecureString)).Password
@@ -205,4 +351,23 @@ on the backend as well. The host bridge still owns navigation, confirmation, and
 Hosts that manage provider settings in backend configuration can pass
 `{ apiKey, brainModel, speechModel, voice }` to `createNavigatorOpenAI`. Keep those settings on
 the backend. The Angular component also accepts other host-provided brain and voice adapters.
-By default, it uses `gpt-4.1-mini` for decisions and `gpt-4o-mini-tts` for narration.
+By default, it uses `gpt-5.4-mini` with low reasoning effort for decisions and `gpt-4o-mini-tts`
+for narration. Requests without reasoning use a 400-token cap. Apply any per-user quotas or
+spending limits through the host's existing API controls.
+
+`transcriptionModel` defaults to `gpt-transcribe`. Use `reasoningEffort` and
+`workflowReasoningEffort` only with an OpenAI model that supports the chosen values.
+For example, a compatible reasoning model may use `low` for explanations and `medium`
+for explicitly selected workflows. Reasoning requests allow up to 1,600 output tokens
+including reasoning. Set `reasoningEffort: 'none'` on GPT-5.4 mini for the lower-latency setting.
+
+Use `beforeRequest(operation, signal)` to reserve limits in the host's atomic rate or
+budget store before any upstream request. Throw `NavigatorOpenAIError` with
+`NAVIGATOR_BUDGET_EXCEEDED` or `NAVIGATOR_RATE_LIMIT` and return its safe code to the client.
+Use `onUsage(event)` to report available token counts or audio and character counts to the host
+gateway without logging prompts, recordings, or secrets. The host's own policy owns monetary
+limits and billing reconciliation.
+
+Set `useFunctionTool: true` to receive the same decision as a strict OpenAI function proposal.
+The one permitted function only proposes a decision. The server validates the IDs and the
+Angular host bridge independently verifies authorization before any host action.

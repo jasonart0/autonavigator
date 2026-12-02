@@ -1,5 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { AutoNavigatorComponent, provideAutoNavigator } from '../public-api';
+import {
+  AutoNavigatorComponent,
+  extendNavigatorKnowledge,
+  provideAutoNavigator,
+} from '../public-api';
 import type {
   NavigatorActionContext,
   NavigatorBrainProvider,
@@ -7,6 +11,7 @@ import type {
   NavigatorHostBridge,
   NavigatorKnowledge,
   NavigatorMode,
+  NavigatorVoiceProvider,
 } from '../public-api';
 
 const catalogue: NavigatorKnowledge = {
@@ -60,7 +65,8 @@ async function setup(
     defaultMode?: NavigatorMode;
     display?: Pick<
       NavigatorConfig,
-      'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features'
+      'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
+      'presentation' | 'navigateOnLocation'
     >;
   } = {},
 ) {
@@ -79,7 +85,7 @@ async function setup(
   document.body.append(region);
   const bridge = {
     isAuthenticated: vi.fn(() => true),
-    hasPermission: vi.fn(() => permitted),
+    hasPermission: vi.fn((_permission: string) => permitted),
     sanitizeRequest: vi.fn((request: string) => request.trim()),
     loadKnowledge: vi.fn(async () => knowledge),
     readContext: () => ({ screenId, visibleControlIds: ['draft', 'unregistered-record'] }),
@@ -97,7 +103,7 @@ async function setup(
     })),
     cancel: vi.fn(),
   } satisfies NavigatorHostBridge;
-  const voice = vi.fn(async () => {
+  const voice = vi.fn<NavigatorVoiceProvider['synthesize']>(async () => {
     if (options.voiceFailure) throw new Error('Host budget limit');
     return new Blob(['synthetic test fixture'], { type: 'audio/mpeg' });
   });
@@ -375,6 +381,158 @@ describe('Auto Navigator public integration', () => {
     expect(root.querySelector('.anv-navigator')).toBeNull();
     expect(host.style.getPropertyValue('--anv-brand-primary')).toBe('#1C75BC');
     expect(host.lang).toBe('en-US');
+  });
+
+  it('narrates the intro, explanation, approved read-only demo, and closing in order', async () => {
+    const knowledge = structuredClone(catalogue);
+    knowledge.features[0].presentation = {
+      intro: 'Welcome to {applicationName}. Here is {featureName}.',
+      outro: '{featureName} gives you a draft to review in {applicationName}.',
+      demoWorkflowId: 'generate',
+    };
+    const brain = {
+      explain: vi.fn<NavigatorBrainProvider['explain']>(async () => ({
+        intent: 'explanation',
+        featureId: 'scribe',
+        explanation: 'AI Scribe prepares a synthetic draft for review.',
+      })),
+    };
+    const { bridge, component, explain, voice, fixture } = await setup({
+      catalogue: knowledge,
+      defaultMode: 'guide',
+      display: { presentation: { demoOnExplain: true } },
+      brain,
+    });
+    component.open();
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(root.querySelector('.anv-explain')?.textContent).toContain('Explain & demo');
+    await explain('How does AI Scribe work?', 'guide');
+
+    expect(brain.explain.mock.calls[0][0].selectedWorkflow).toBeUndefined();
+    expect(bridge.execute).toHaveBeenCalledTimes(1);
+    expect(voice.mock.calls.map(([request]) => request.text)).toEqual([
+      'Welcome to Maximus. Here is AI Scribe.\n\nAI Scribe prepares a synthetic draft for review.',
+      'Generate the synthetic note.',
+      'The synthetic draft is available.',
+      'AI Scribe gives you a draft to review in Maximus.',
+    ]);
+    expect(voice.mock.invocationCallOrder[0]).toBeLessThan(bridge.execute.mock.invocationCallOrder[0]);
+    expect(voice.mock.invocationCallOrder[3]).toBeGreaterThan(
+      bridge.waitForCompletion.mock.invocationCallOrder[0],
+    );
+    fixture.detectChanges();
+    expect(root.querySelector('.anv-feedback')?.textContent).toContain(
+      'AI Scribe prepares a synthetic draft for review.',
+    );
+  });
+
+  it('explains a feature without executing a configured demo that would save data', async () => {
+    const knowledge = structuredClone(catalogue);
+    knowledge.features[0].presentation = { demoWorkflowId: 'generate' };
+    const { bridge, explain, voice, component } = await setup({
+      catalogue: knowledge,
+      display: { presentation: { demoOnExplain: true } },
+      sensitive: true,
+    });
+
+    await explain('How does AI Scribe work?', 'demo');
+
+    expect(bridge.navigate).not.toHaveBeenCalled();
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(voice).toHaveBeenCalledTimes(2);
+    expect(component.feedback()).toBe(true);
+  });
+
+  it('explains an accessible module beyond the first 60 entries without selecting or opening it', async () => {
+    const modules = [
+      ...Array.from({ length: 62 }, (_, index) => ({
+        id: `training-${index}`,
+        name: `Training module ${index}`,
+      })),
+      {
+        id: 'scheduler',
+        name: 'Scheduler',
+        description: 'Scheduler manages appointments.',
+        keywords: ['booking'],
+      },
+      { id: 'restricted', name: 'Booking Admin', permission: 'booking:admin' },
+    ];
+    const fullCatalogue = extendNavigatorKnowledge(catalogue, modules);
+    const reply = vi.fn<NavigatorBrainProvider['explain']>(async (input) => ({
+      intent: 'explanation',
+      featureId: input.features[0].id,
+    }));
+    const { bridge, component, explain } = await setup({
+      catalogue: fullCatalogue,
+      brain: { explain: reply },
+    });
+    bridge.hasPermission.mockImplementation((permission) => permission !== 'booking:admin');
+    await explain('What can I do with booking?', 'guide');
+
+    const input = reply.mock.calls[0][0];
+    expect(input.selectedWorkflow).toBeUndefined();
+    expect(input.features).toHaveLength(60);
+    expect(input.features.some(({ id }) => id === 'module-restricted')).toBe(false);
+    expect(input.features[0]).toMatchObject({ id: 'module-scheduler', moduleNames: ['Scheduler'] });
+    expect(input.features[0].workflows).toEqual([]);
+    expect(input.features[0].hasLocation).toBe(false);
+    expect(input.features.find(({ id }) => id === 'scribe')?.workflows[0]?.instructions).toEqual([
+      'Generate the synthetic note.',
+    ]);
+    expect(component.narration()).toBe('Scheduler manages appointments.');
+    expect(bridge.navigate).not.toHaveBeenCalled();
+    expect(bridge.execute).not.toHaveBeenCalled();
+  });
+
+  it('opens a registered location without executing a workflow', async () => {
+    const brain: NavigatorBrainProvider = {
+      explain: async () => ({
+        intent: 'location', featureId: 'scribe', explanation: 'AI Scribe opens in the training workspace.',
+      }),
+    };
+    const { bridge, component, explain } = await setup({
+      brain, display: { navigateOnLocation: true },
+    });
+    await explain('Where is AI Scribe?', 'guide');
+    expect(bridge.navigate).toHaveBeenCalledWith('scribe', expect.any(AbortSignal));
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(component.focus()).toBeNull();
+    expect(component.feedback()).toBe(true);
+  });
+
+  it('offers only accessible module topics and explains all selected topics in order', async () => {
+    const base = structuredClone(catalogue);
+    const knowledge = extendNavigatorKnowledge({
+      ...base,
+      modules: [{ id: 'documentation', name: 'Documentation', featureIds: ['scribe', 'templates', 'restricted'] }],
+      features: [
+        ...base.features,
+        { id: 'templates', name: 'Templates', description: 'Templates provide a starting point.' },
+        { id: 'restricted', name: 'Restricted', description: 'Hidden.', permission: 'restricted' },
+      ],
+    }, [{ id: 'documentation', name: 'Documentation' }]);
+    const reply = vi.fn<NavigatorBrainProvider['explain']>(async (input) => ({
+      intent: 'explanation',
+      featureId: input.features.length === 1 ? input.features[0].id : 'module-documentation',
+    }));
+    const { bridge, component, explain, fixture } = await setup({
+      catalogue: knowledge, brain: { explain: reply },
+    });
+    bridge.hasPermission.mockImplementation((permission) => permission !== 'restricted');
+    await explain('Explain Documentation', 'guide');
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    const actions = [...root.querySelectorAll<HTMLButtonElement>('.anv-topic-actions button')];
+    expect(actions.map((button) => button.textContent?.trim())).toEqual([
+      'All features', 'AI Scribe', 'Templates', 'Ask another question',
+    ]);
+    actions[0].click();
+    await vi.waitFor(() => expect(component.feedback()).toBe(true));
+    expect(reply.mock.calls.slice(1).map(([input]) => input.features.map(({ id }) => id))).toEqual([
+      ['scribe'], ['templates'],
+    ]);
+    expect(bridge.execute).not.toHaveBeenCalled();
   });
 
   for (const mode of ['demo', 'guide'] as const) {

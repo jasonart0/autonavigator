@@ -130,6 +130,58 @@ export function verifiedWorkflow(
   return undefined;
 }
 
+export function verifiedPresentationDemo(
+  knowledge: NavigatorKnowledge,
+  host: NavigatorHostBridge,
+  feature: NavigatorFeature,
+): NavigatorWorkflow | undefined {
+  const id = feature.presentation?.demoWorkflowId;
+  if (!id) return;
+  const workflow = verifiedWorkflow(knowledge, host, feature, id);
+  if (workflow?.steps.every((step) => step.risk === 'read' && step.allowDemo === true))
+    return workflow;
+  return undefined;
+}
+
+function searchWords(value: string): string[] {
+  return value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) || [];
+}
+
+function relevantFeatures(
+  features: NavigatorFeature[],
+  request: string,
+  moduleNames: ReadonlyMap<string, readonly string[]>,
+  previousFeatureId?: string,
+): NavigatorFeature[] {
+  if (features.length <= 60) return features;
+  const terms = searchWords(request);
+  const distinctTerms = new Set(terms);
+  const phrase = ` ${terms.join(' ')} `;
+
+  return features
+    .map((feature) => {
+      const names = [
+        feature.name,
+        ...(feature.keywords || []),
+        ...(moduleNames.get(feature.id) || []),
+      ];
+      const words = names.map((name) => searchWords(safeText(name, 120) || ''));
+      const exact = words.some((name) => name.length && phrase.includes(` ${name.join(' ')} `));
+      const nameMatches = new Set(words.flat().filter((word) => distinctTerms.has(word))).size;
+      const details = searchWords(safeText(feature.description, 600) || '');
+      const detailMatches = new Set(details.filter((word) => distinctTerms.has(word))).size;
+      const score = Number(exact) * 1000 + nameMatches * 10 + detailMatches;
+      return { feature, score };
+    })
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Number(b.feature.id === previousFeatureId) - Number(a.feature.id === previousFeatureId),
+    )
+    .slice(0, 60)
+    .map(({ feature }) => feature);
+}
+
 export function brainRequest(
   request: string,
   mode: NavigatorMode,
@@ -154,34 +206,61 @@ export function brainRequest(
       (step) => step.id === previousStepId,
     ),
   );
+  const moduleNames = new Map<string, string[]>();
+  for (const module of knowledge.modules) {
+    const name = safeText(module.name, 100);
+    if (!name) continue;
+    for (const id of module.featureIds) {
+      const names = moduleNames.get(id);
+      if (names) names.push(name);
+      else moduleNames.set(id, [name]);
+    }
+  }
+  const candidates = selected
+    ? [selected]
+    : relevantFeatures(features, request, moduleNames, previous?.id);
+  let instructionBudget = 8_000;
+  const allowedIds = new Set(features.map(({ id }) => id));
+  const cleanList = (items?: readonly string[]) =>
+    items?.flatMap((item) => safeText(item, 180) || []).slice(0, 8);
   return {
     request,
     mode,
     applicationName: safeText(applicationName, 120) || 'Application',
+    catalogueVersion: safeText(knowledge.version, 100),
     context: approvedContext(knowledge, bridge),
     previousFeatureId: previous?.id,
     previousStepId: previousStepIsApproved ? previousStepId : undefined,
     selectedWorkflow,
-    features: (selected ? [selected] : features.slice(0, 60)).map((feature) => ({
+    features: candidates.map((feature) => ({
       id: feature.id,
       name: safeText(feature.name, 120) || feature.id,
       description: safeText(feature.description, 600) || '',
+      keywords: feature.keywords?.flatMap((keyword) => safeText(keyword, 120) || []).slice(0, 12),
       benefit: safeText(feature.benefit, 400),
-      moduleNames: knowledge.modules
-        .filter((module) => module.featureIds.includes(feature.id))
-        .flatMap((module) => safeText(module.name, 100) || []),
+      options: cleanList(feature.options),
+      limitations: cleanList(feature.limitations),
+      relatedFeatureIds: feature.relatedFeatureIds?.filter((id) => allowedIds.has(id)).slice(0, 12),
+      moduleNames: moduleNames.get(feature.id) || [],
       workflows: (feature.workflows || []).flatMap((item) => {
         const workflow = verifiedWorkflow(knowledge, bridge, feature, item.id);
-        return workflow
-          ? [
-              {
-                id: workflow.id,
-                name: safeText(workflow.name, 120),
-                description: safeText(workflow.description, 400) || '',
-                stepIds: workflow.steps.map((step) => step.id),
-              },
-            ]
-          : [];
+        if (!workflow) return [];
+        const instructions: string[] = [];
+        for (const step of workflow.steps.slice(0, 10)) {
+          const text = safeText(step.instruction, 400);
+          if (!text || text.length > instructionBudget) break;
+          instructions.push(text);
+          instructionBudget -= text.length;
+        }
+        return [
+          {
+            id: workflow.id,
+            name: safeText(workflow.name, 120),
+            description: safeText(workflow.description, 400) || '',
+            stepIds: workflow.steps.map((step) => step.id),
+            instructions: instructions.length ? instructions : undefined,
+          },
+        ];
       }),
       hasLocation: !!feature.location && registered(knowledge, bridge, feature.location),
     })),

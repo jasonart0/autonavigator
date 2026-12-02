@@ -3,9 +3,13 @@ import type {
   NavigatorFeature,
   NavigatorHostBridge,
   NavigatorKnowledge,
+  NavigatorNarrationLines,
   NavigatorWorkflow,
 } from './contracts';
 import { approvedFeatures, safeText, verifiedWorkflow } from './policy';
+
+const completionClaim =
+  /\b(?:was|were|has been|have been|successfully)\s+(?:saved|submitted|sent|recorded|deleted|generated|completed)\b/i;
 
 interface WalkthroughPlan {
   feature: NavigatorFeature;
@@ -17,15 +21,14 @@ export function planWalkthrough(
   knowledge: NavigatorKnowledge,
   host: NavigatorHostBridge,
   decision: NavigatorBrainDecision,
+  previewWorkflow = true,
 ): WalkthroughPlan {
   const feature = approvedFeatures(knowledge, host).find((item) => item.id === decision?.featureId);
   if (!feature) throw new Error('Unknown feature.');
   const suggested = safeText(decision.explanation);
   const prematureResult =
     suggested &&
-    /\b(?:was|were|has been|have been|successfully)\s+(?:saved|submitted|sent|recorded|deleted|generated|completed)\b/i.test(
-      suggested,
-    );
+    completionClaim.test(suggested);
   const explanation =
     (!prematureResult && suggested) ||
     [
@@ -40,6 +43,7 @@ export function planWalkthrough(
     decision.proposedStepIds === undefined ||
     (Array.isArray(decision.proposedStepIds) && decision.proposedStepIds.length === 0);
   if (decision.intent === 'explanation' && noActions) {
+    if (!previewWorkflow) return { feature, explanation };
     const details = [explanation];
     for (const entry of feature.workflows || []) {
       if (decision.workflowId && decision.workflowId !== entry.id) continue;
@@ -78,5 +82,35 @@ export function planWalkthrough(
     feature: { ...feature, location: feature.location && { ...feature.location } },
     explanation,
     workflow: { ...workflow, steps: workflow.steps.map((step) => ({ ...step })) },
+  };
+}
+
+export function presentationLines(
+  applicationName: string,
+  feature: NavigatorFeature,
+  defaults?: NavigatorNarrationLines,
+  suggestedClosing?: string,
+): Required<NavigatorNarrationLines> {
+  const app = safeText(applicationName, 120) || 'this application';
+  const name = safeText(feature.name, 120) || 'this feature';
+  const closing = safeText(suggestedClosing, 500);
+  const render = (line: string | undefined) =>
+    safeText(
+      line?.replace(/\{(applicationName|featureName)\}/g, (_, field) =>
+        field === 'applicationName' ? app : name,
+      ),
+      500,
+    );
+  return {
+    intro:
+      render(feature.presentation?.intro) ||
+      render(defaults?.intro) ||
+      `Here is how ${name} works in ${app}.`,
+    outro:
+      render(feature.presentation?.outro) ||
+      render(defaults?.outro) ||
+      (closing && !completionClaim.test(closing) ? closing : undefined) ||
+      safeText(feature.benefit, 400) ||
+      `That is how ${name} fits into your work in ${app}.`,
   };
 }
