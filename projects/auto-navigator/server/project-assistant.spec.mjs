@@ -16,6 +16,7 @@ async function project(context) {
     export class SchedulingComponent {}
     const privateExample = 'PRIVATE_SOURCE_SENTINEL';
   `);
+  await writeFile(join(app, 'scheduling.component.html'), '<button><span>New Appointment</span></button>');
   await writeFile(join(app, 'billing.component.ts'), `
     import { Component } from '@angular/core';
     @Component({ selector: 'app-billing', template: '' })
@@ -106,6 +107,43 @@ test('blocks private questions, workflow selection and unapproved speech before 
   assert.equal(workflow.status, 400);
   assert.equal((await assistant.handle(makeRequest('speech', { text: 'Synthetic product help' }))).status, 403);
   assert.equal(fetchMock.mock.calls.length, 0);
+});
+
+test('plans sandbox demos using only authorized static labels and opaque controls', async (context) => {
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: await project(context),
+    authenticate: (request) => request.headers.get('authorization'),
+    allowFeature: ({ name }) => name !== 'Billing', sanitizeQuestion: (request) => request,
+    allowDemo: (role) => role === 'Bearer fake-sandbox',
+    openAI: { apiKey: 'fake-demo-test-key' },
+  });
+  const allowed = await (await assistant.handle(makeRequest('knowledge', null, 'sandbox'))).json();
+  assert.equal(allowed.automaticDemo, true);
+  const featureId = allowed.features.find(({ name }) => name === 'Scheduling').id;
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/audio/speech')) {
+      assert.equal(JSON.parse(options.body).input, 'Click New Appointment.');
+      return new Response('sample voice');
+    }
+    const body = JSON.parse(options.body);
+    assert.equal(body.store, false);
+    const { controls, completed } = JSON.parse(body.input);
+    assert.deepEqual(controls, [{ id: 'control-0', label: 'New Appointment', action: 'click' }]);
+    assert.deepEqual(completed, []);
+    return Response.json({ status: 'completed', output: [{ type: 'message',
+      content: [{ type: 'output_text', text: '{"controlId":"control-0"}' }],
+    }] });
+  });
+  const body = { featureId, request: 'Demo Scheduling', completed: ['PRIVATE_VALUE'], controls: [
+    { id: 'control-0', label: 'New Appointment', action: 'click', selector: 'PRIVATE_SELECTOR' },
+    { id: 'control-1', label: 'Billing', action: 'click' },
+  ] };
+  assert.equal((await assistant.handle(makeRequest('demo', body))).status, 403);
+  assert.equal(fetchMock.mock.calls.length, 0);
+  const response = await assistant.handle(makeRequest('demo', body, 'sandbox'));
+  assert.deepEqual(await response.json(), { controlId: 'control-0', instruction: 'Click New Appointment.' });
+  const speech = await assistant.handle(makeRequest('speech', { text: 'Click New Appointment.' }, 'sandbox'));
+  assert.equal(await speech.text(), 'sample voice');
 });
 
 test('uses the same OpenAI credential for approved narration and transcription', async (context) => {

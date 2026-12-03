@@ -1,0 +1,21 @@
+
+Initial chunk files                                             | Names                        |  Raw size
+main.js                                                         | main                         |  31.80 MB | 
+vendor.js                                                       | vendor                       |   7.32 MB | 
+scripts.js                                                      | scripts                      |   1.60 MB | 
+styles.css, styles.js                                           | styles                       |   1.22 MB | 
+polyfills.js                                                    | polyfills                    | 256.60 kB | 
+runtime.js                                                      | runtime                      |  13.54 kB | 
+
+                                                                | Initial total                |  42.22 MB
+
+Lazy chunk files                                                | Names                        |  Raw size
+node_modules_heic-to_dist_heic-to_js.js                         | heic-to                      |   3.00 MB | 
+node_modules_ngx-quill_fesm2022_ngx-quill-quill-Di9aaYtq_mjs.js | ngx-quill-quill-Di9aaYtq-mjs | 732.69 kB | 
+
+Build at: 2026-12-03T10:57:49.570Z - Hash: 8d847927dbf53920 - Time: 125461ms
+
+** Angular Live Development Server is listening on localhost:4361, open your browser on https://localhost:4361/ **
+
+
+√ Compiled successfully.

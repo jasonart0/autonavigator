@@ -125,17 +125,23 @@ test('uses only the dedicated key for the two fixed OpenAI endpoints', async (co
 });
 
 test('returns user-directed tutorial copy for both captions and narration', async (context) => {
-  const fetchMock = context.mock.method(globalThis, 'fetch', async () => decisionResponse({
+  const explanation = 'I’ll show you how Leads works. I can help you open the form. Next, I’ll click Add Lead.';
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/responses') ? decisionResponse({
     intent: 'explanation',
-    explanation: 'I’ll show you how Leads works. I can help you open the form.',
+    explanation,
     closing: 'I recommend that you review the fields first.',
     proposedStepIds: null,
-  }));
-  const decision = await createNavigatorOpenAI({ apiKey: 'fake-tutorial-key' }).explain(input);
-  assert.equal(decision.explanation, 'You can see how Leads works. You can open the form.');
+  }) : new Response('sample MP3'));
+  const client = createNavigatorOpenAI({ apiKey: 'fake-tutorial-key' });
+  const decision = await client.explain(input);
+  assert.equal(decision.explanation, 'You can see how Leads works. You can open the form. Next, you can click Add Lead.');
   assert.equal(decision.closing, 'You should review the fields first.');
   const [, request] = fetchMock.mock.calls[0].arguments;
   assert.match(JSON.parse(request.body).instructions, /Address the user directly/);
+
+  await client.speech("I'll click Add Lead. Then, I am going to click Save.");
+  const [, speech] = fetchMock.mock.calls[1].arguments;
+  assert.equal(JSON.parse(speech.body).input, 'You can click Add Lead. Then, you can click Save.');
 });
 
 test('keeps explicit workflows separate and reports rejected keys', async (context) => {

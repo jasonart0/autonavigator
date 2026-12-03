@@ -16,7 +16,7 @@ const excludedWords = /\b(?:password|passphrase|credentials?|secrets?|api key|ac
 const abbreviations = new Set(['ai', 'api', 'crm', 'ehr', 'emr', 'erp', 'hipaa', 'hr', 'id', 'pdf', 'qr', 'qa', 'ui', 'url', 'ux']);
 
 function publicLabel(value) {
-  const name = value.trim().replace(/\s+/g, ' ');
+  const name = value.trim().replace(/\s+/g, ' ').replace(/\s*[:*]+$/, '');
   if (name.length > 90 || name.split(' ').length > 9 ||
       !/^\p{L}[\p{L}\p{M}\d &'’-]*$/u.test(name) || /\d{3}/.test(name) ||
       excludedWords.test(name)) return;
@@ -84,12 +84,17 @@ function declaredRoutes(tokens) {
 function templateLabels(html) {
   const text = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
   const labels = new Set();
-  for (const match of text.matchAll(/<(button|a|mat-tab)(?=\s|>)([^<>]{0,2500})>([^<>]{0,150})/gi)) {
-    const [, tag, attributes, body] = match;
-    const label = /(?:^|\s)(?:aria-label|label)\s*=\s*(['"])([^'"<>]{1,110})\1/i.exec(attributes)?.[2];
-    const caption = publicLabel((label ?? (tag.toLowerCase() === 'mat-tab' ? '' : body)).replace(/&amp;/g, '&'));
+  for (const match of text.matchAll(/<(button|a|mat-tab|label|input|textarea|select|option)(?=\s|>)([^<>]{0,2500})>/gi)) {
+    const [opening, tag, attributes] = match;
+    const label = /(?:^|\s)(?:aria-label|label|placeholder)\s*=\s*(['"])([^'"<>]{1,110})\1/i.exec(attributes)?.[2];
+    const hasCaption = /^(?:button|a|label|option)$/i.test(tag);
+    const end = match.index + opening.length;
+    const body = hasCaption && text.slice(end, end + 500).match(/^[\s\S]*?(?=<\/(?:button|a|label|option)\s*>)/i)?.[0];
+    // Static product copy only. An interpolated caption can contain record data.
+    const staticBody = body && !body.includes('{{') ? body.replace(/<[^<>]*>/g, '') : '';
+    const caption = publicLabel((label ?? staticBody).replace(/&amp;/g, '&'));
     if (caption) labels.add(caption);
-    if (labels.size >= 5) break;
+    if (labels.size >= 30) break;
   }
   return labels;
 }
@@ -220,6 +225,27 @@ async function scanProject(projectRoot) {
 }
 
 function knowledgeFrom(approved, areaIds) {
+  // Fold repeated labels after authorization. Keep the authorized relationships from each occurrence.
+  const labels = new Map();
+  const compact = [];
+  for (const entry of approved) {
+    const { feature, areaKeys, owners } = entry;
+    if (feature.source !== 'label') {
+      compact.push(entry);
+      continue;
+    }
+    const key = feature.name.normalize('NFKC').toLowerCase();
+    let label = labels.get(key);
+    if (!label) {
+      label = { feature, areaKeys: new Set(), owners: new Set() };
+      labels.set(key, label);
+    }
+    for (const area of areaKeys) label.areaKeys.add(area);
+    for (const owner of owners) label.owners.add(owner);
+  }
+  approved = compact.concat([...labels.values()].map((label) => ({
+    feature: label.feature, areaKeys: [...label.areaKeys], owners: [...label.owners],
+  })));
   if (approved.length > maxFeatures) throw new Error('Navigator approved feature limit exceeded.');
   const allowed = new Set(approved.map(({ feature }) => feature.id));
   const approvedAreas = new Map();

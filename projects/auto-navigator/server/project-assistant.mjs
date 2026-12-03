@@ -48,6 +48,30 @@ const ignoredWords = new Set([
 ]);
 const stem = (word) => word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
 
+const demoInstruction = {
+  click: (label) => `Click ${label}.`,
+  fill: (label) => `Enter a sample value in ${label}.`,
+  select: (label) => `Choose a sample option in ${label}.`,
+};
+
+function demoControls(input, knowledge) {
+  const labels = new Set(knowledge.features.map(({ name }) => name));
+  const entries = new Map();
+  for (const control of input.controls.slice(0, 48)) {
+    if (typeof control?.id !== 'string' || !/^control-[0-9]+$/.test(control.id) ||
+        typeof control.action !== 'string' || !labels.has(control.label) ||
+        !Object.hasOwn(demoInstruction, control.action) || entries.has(control.id))
+      continue;
+    entries.set(control.id, { id: control.id, label: control.label, action: control.action });
+  }
+  return [...entries.values()];
+}
+
+function mayNarrateDemo(text, knowledge) {
+  return text === 'Which screen or action would you like to see?' ||
+    knowledge.features.some(({ name }) => Object.values(demoInstruction).some((render) => render(name) === text));
+}
+
 function toProviderFeatures(knowledge, question, hintedId) {
   const query = words(question);
   const phrase = ` ${query.join(' ')} `;
@@ -111,8 +135,9 @@ export function createProjectAssistant(options, openAI) {
       if (!path.startsWith(endpoint + '/')) return reply({ code: 'NAVIGATOR_NOT_FOUND' }, 404);
       const route = path.slice(endpoint.length + 1);
       if (
-        !['knowledge', 'explain', 'speech', 'transcribe'].includes(route) ||
-        (route === 'speech' && !options.approveNarration) ||
+        !['knowledge', 'explain', 'speech', 'transcribe', 'demo'].includes(route) ||
+        (route === 'demo' && !options.allowDemo) ||
+        (route === 'speech' && !options.approveNarration && !options.allowDemo) ||
         (route === 'transcribe' && !options.allowTranscription)
       ) return reply({ code: 'NAVIGATOR_NOT_FOUND' }, 404);
       if (request.method !== (route === 'knowledge' ? 'GET' : 'POST'))
@@ -128,7 +153,11 @@ export function createProjectAssistant(options, openAI) {
         signal.throwIfAborted();
         const load = () =>
           discovery.loadKnowledge((feature, cancel) => allowFeature(feature, caller, cancel), signal);
-        if (route === 'knowledge') return reply(await load());
+        if (route === 'knowledge') {
+          const knowledge = await load();
+          const automaticDemo = await options.allowDemo?.(caller, request) === true;
+          return reply(automaticDemo ? { ...knowledge, automaticDemo } : knowledge);
+        }
 
         const contentType = request.headers.get('content-type') ?? '';
         if (route === 'transcribe') {
@@ -167,7 +196,8 @@ export function createProjectAssistant(options, openAI) {
           const text = input?.text;
           if (typeof text !== 'string' || !text.trim() || text.length > 2500 || privateQuestion.test(text))
             return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
-          if ((await options.approveNarration(text, caller, signal)) !== true)
+          const approved = await options.approveNarration?.(text, caller, signal);
+          if (approved !== true && !(await options.allowDemo?.(caller, request) === true && mayNarrateDemo(text, await load())))
             return reply({ code: 'NAVIGATOR_FORBIDDEN' }, 403);
           return await openAI().speech(text, signal);
         }
@@ -180,6 +210,23 @@ export function createProjectAssistant(options, openAI) {
             privateQuestion.test(approved))
           return reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
         const knowledge = await load();
+        if (route === 'demo') {
+          if ((await options.allowDemo(caller, request)) !== true)
+            return reply({ code: 'NAVIGATOR_FORBIDDEN' }, 403);
+          const feature = knowledge.features.find(({ id }) => input.featureId === id);
+          if (!feature || !Array.isArray(input.controls) || input.controls.length > 48)
+            return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
+          const controls = demoControls(input, knowledge);
+          if (!controls.length) return reply({ controlId: null });
+          const labels = new Set(knowledge.features.map(({ name }) => name));
+          const completed = Array.isArray(input.completed) ? input.completed.slice(0, 16)
+            .filter((label) => labels.has(label)) : [];
+          const controlId = await openAI().pickDemoControl({ request: approved.trim(), feature: feature.name,
+            controls, completed }, signal);
+          const control = controls.find(({ id }) => id === controlId);
+          return reply(control ? { controlId, instruction: demoInstruction[control.action](control.label) }
+            : { controlId: null });
+        }
         if (!knowledge.features.length) {
           return reply({ intent: 'unsupported', explanation: 'No project features are available to explain for this account.' });
         }

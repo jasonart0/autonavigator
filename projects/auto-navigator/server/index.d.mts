@@ -9,6 +9,9 @@ export class NavigatorOpenAIError extends Error {
 }
 
 export interface NavigatorOpenAI {
+  pickDemoControl(input: { feature: string; request: string; controls: readonly {
+    id: string; label: string; action: 'click' | 'fill' | 'select';
+  }[]; completed: readonly string[] }, signal?: AbortSignal): Promise<string | null>;
   /** Input must be rebuilt from the authenticated user's approved host catalogue. */
   explain(
     approvedInput: NavigatorBrainRequest,
@@ -85,6 +88,8 @@ export interface NavigatorProjectAssistantOptions<Caller> {
   ): string | null | Promise<string | null>;
   approveNarration?(text: string, caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
   allowTranscription?(caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
+  /** Authorize automated UI actions only against an independently isolated sandbox. */
+  allowDemo?(caller: Caller, request: Request): boolean | Promise<boolean>;
 }
 
 export function createNavigatorProjectAssistant<Caller>(

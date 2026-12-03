@@ -5,7 +5,8 @@
 export { AutoNavigatorComponent } from './lib/auto-navigator';
 export { provideAutoNavigator } from './lib/provider';
 export { createNavigatorHttpProviders } from './lib/http-providers';
-export { createNavigatorProjectBridge, type NavigatorProjectBridgeOptions } from './lib/project-bridge';
+export { createDiscoveredNavigator, createNavigatorProjectBridge,
+  type NavigatorDiscoveredOptions, type NavigatorProjectBridgeOptions } from './lib/project-bridge';
 export {
   createConfiguredNavigator,
   type NavigatorConfiguredCombo,

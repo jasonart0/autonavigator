@@ -1,5 +1,39 @@
 # Host integration
 
+## Single-config EHR integration
+
+Install the package for your Angular version using the commands below. Copy `navigator.config.ts`
+and `navigator.component.ts` from [the automatic EHR example](../examples/ehr-automatic) into
+`src/app/navigator`. In the standalone header, import `EhrNavigatorComponent` from that folder,
+add it to `imports`, and mount `<ehr-navigator />` once. Use that wrapper in place of any previous
+Navigator wrapper. The three authored JSON lists are optional for the local runner.
+
+Use `src/app/navigator/.env` as the third file, or point `AUTO_NAVIGATOR_ENV_FILE` at your existing
+private backend env file. Keep it out of source control and the browser asset list. Reuse the
+existing Navigator API key. To allow automatic clicks, including submit actions, set
+`AUTO_NAVIGATOR_SANDBOX_API_BASE` to the exact HTTPS `APIEndpoint` of the isolated EHR demo environment,
+including the trailing slash. The sandbox must isolate its data and outbound services from live EHR.
+The runner checks that its configured API base matches before authorizing demo actions.
+
+From the EHR project root, start the packaged local runner with the following command.
+
+```powershell
+node.exe --input-type=module -e "import { startEhrNavigatorLocal } from 'auto-navigator/server'; startEhrNavigatorLocal()"
+```
+
+Open `https://localhost:4361/` and sign in with a sandbox user who can access the module. Ask for a
+task, such as “Show me how to book a Scheduler appointment.” The assistant matches the task to an
+authorized feature, chooses one visible control at a time, narrates, and waits for a UI change.
+It uses existing labels and native form controls when it can match them to static source metadata.
+It skips ambiguous controls and stops when an action cannot be verified. Read-only explanations
+remain available when automatic sandbox actions are disabled. For flows that depend on custom
+widgets or specific synthetic fixtures, use an authored workflow as a fallback.
+
+`automaticDemo.modes` lets you set `demo`, `explain`, or `combo` by discovered feature name or ID.
+The default `combo` introduces the feature before running it. In a voice call, speak during the
+demo to pause it. Navigator transcribes the question after the turn, answers, and resumes the
+same walkthrough. The runner uses the existing transcription, reasoning, and narration endpoints.
+
 ## Three config integration
 
 Use the configured adapter when the host can identify demo controls with stable selectors.
@@ -68,10 +102,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.7.2.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.0.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.7.2-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.0-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -275,11 +309,15 @@ node.exe .\tools\navigator\local.mjs
 Open `https://localhost:4361/` and use an authorized test account and synthetic questions.
 Select **Start voice call** and grant microphone permission to ask questions hands-free.
 The call records one turn at a time, detects when you finish speaking, plays the reply, and
-listens again. Select **Speak** during a reply to interrupt it and cancel any remaining steps
+listens again. It keeps listening through quiet turns until you end the call. Select **Speak**
+during a reply to interrupt it and cancel any remaining steps
 in that reply's walkthrough. **End call** stops the mic and ends the current walkthrough.
 The speaker defaults to on, with a mute button. The example uses the same OpenAI
 key for explanation, speech and transcription. Keep this microphone wiring local to approved
 test contexts. Validate the example against your live EHR auth contract before enabling it elsewhere.
+
+Drag the **Move controls** icon on the side of the blue toolbar to reposition it. With the icon
+focused, the arrow keys move the toolbar in small steps.
 
 ## Explain and narrate a demo
 

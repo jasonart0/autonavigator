@@ -26,7 +26,7 @@ function subjectFromIntrospection(session, token) {
 
 export function createEhrNavigatorHandler({
   apiBase, projectRoot, envFile, createNavigatorProjectAssistant,
-  createNavigatorProjectDiscovery, catalogue, upstream = fetch,
+  createNavigatorProjectDiscovery, catalogue, allowSandboxDemo = false, upstream = fetch,
 }) {
   const discovery = createNavigatorProjectDiscovery({ projectRoot });
   const identify = new WeakMap();
@@ -72,6 +72,7 @@ export function createEhrNavigatorHandler({
       return caller;
     },
     allowFeature: mayExplain,
+    allowDemo: allowSandboxDemo ? () => true : undefined,
     async sanitizeQuestion(question, caller, signal) {
       const entry = configured.findQuestion(question);
       if (entry && !entry.preview) return `Explain ${entry.name}.`;

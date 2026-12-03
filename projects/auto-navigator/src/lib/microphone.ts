@@ -20,6 +20,7 @@ export class NavigatorMicrophone {
   async toggle(
     provider: NavigatorTranscriptionProvider,
     callAudio?: AudioContext,
+    onSpeech?: () => void,
   ): Promise<string | undefined> {
     if (this.controller) {
       if (this.state() === 'recording') this.finish?.();
@@ -91,7 +92,10 @@ export class NavigatorMicrophone {
               const now = performance.now();
               if (level >= 0.018) {
                 loudFrames += 1;
-                if (loudFrames >= 2) detectedSpeech = true;
+                if (!detectedSpeech && loudFrames >= 2) {
+                  detectedSpeech = true;
+                  onSpeech?.();
+                }
                 if (detectedSpeech) lastSpeech = now;
               } else {
                 loudFrames = 0;

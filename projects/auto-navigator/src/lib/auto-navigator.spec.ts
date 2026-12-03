@@ -68,7 +68,7 @@ async function setup(
     display?: Pick<
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
-      'presentation' | 'navigateOnLocation'
+      'presentation' | 'navigateOnLocation' | 'automaticDemo'
     >;
   } = {},
 ) {
@@ -467,7 +467,7 @@ describe('Auto Navigator public integration', () => {
     expect(host.lang).toBe('en-US');
   });
 
-  it('accepts a voice turn, narrates it, listens again, and ends the call', async () => {
+  it('stays in the call through a quiet turn, narrates a question, and listens again', async () => {
     const close = vi.fn(async () => {});
     vi.stubGlobal('AudioContext', class {
       resume = async () => {};
@@ -475,23 +475,65 @@ describe('Auto Navigator public integration', () => {
     });
     const listen = vi.spyOn(NavigatorMicrophone.prototype, 'toggle');
     let finishListening!: () => void;
-    listen.mockResolvedValueOnce('Explain AI Scribe').mockImplementationOnce(
-      () => new Promise((resolve) => { finishListening = () => resolve(undefined); }),
-    );
+    listen.mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce('Explain AI Scribe')
+      .mockImplementationOnce(
+        () => new Promise((resolve) => { finishListening = () => resolve(undefined); }),
+      );
     const { fixture, component, voice, bridge } = await setup({ voiceCall: true });
     const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
     try {
       component.open();
       fixture.detectChanges();
       root.querySelector<HTMLButtonElement>('.anv-request .anv-call-button')!.click();
-      await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(3));
       expect(voice).toHaveBeenCalled();
       expect(bridge.execute).not.toHaveBeenCalled();
       fixture.detectChanges();
-      root.querySelector<HTMLButtonElement>('.anv-call-toolbar button')!.click();
+      expect(root.querySelector('.anv-call-toolbar [aria-label="Move controls"]')).not.toBeNull();
+      root.querySelector<HTMLButtonElement>('.anv-call-toolbar .anv-call-button')!.click();
       expect(close).toHaveBeenCalledOnce();
       finishListening();
     } finally {
+      listen.mockRestore();
+    }
+  });
+
+  it('answers a spoken follow-up before resuming the same demo action', async () => {
+    vi.stubGlobal('AudioContext', class {
+      resume = async () => {};
+      close = async () => {};
+    });
+    const listen = vi.spyOn(NavigatorMicrophone.prototype, 'toggle')
+      .mockResolvedValueOnce('Demo AI Scribe')
+      .mockImplementationOnce(async (_provider, _audio, onSpeech) => {
+        onSpeech?.();
+        return 'What happens to the draft?';
+      })
+      .mockImplementation(() => new Promise(() => {}));
+    const knowledge = structuredClone(catalogue);
+    knowledge.features[0].presentation = { demoWorkflowId: 'generate' };
+    const brain = { explain: vi.fn<NavigatorBrainProvider['explain']>(async ({ request }) => ({
+      intent: 'explanation', featureId: 'scribe',
+      explanation: request.includes('draft?') ? 'You can review the draft.' : 'You can generate a sample.',
+    })) };
+    const { fixture, component, bridge, voice } = await setup({ voiceCall: true, catalogue: knowledge, brain,
+      display: { presentation: { demoOnExplain: true }, automaticDemo: {
+        sandboxOrigin: window.location.origin, isAuthorized: () => true,
+      } },
+    });
+    try {
+      component.open();
+      fixture.detectChanges();
+      const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+      root.querySelector<HTMLButtonElement>('[aria-label="Start voice call"]')!.click();
+      await vi.waitFor(() => expect(bridge.execute).toHaveBeenCalledOnce());
+      const reply = voice.mock.calls.findIndex(([speech]) => speech.text === 'You can review the draft.');
+      expect(reply).toBeGreaterThanOrEqual(0);
+      expect(voice.mock.invocationCallOrder[reply]).toBeLessThan(bridge.execute.mock.invocationCallOrder[0]);
+      expect(brain.explain).toHaveBeenCalledTimes(2);
+    } finally {
+      component.close();
       listen.mockRestore();
     }
   });
@@ -785,6 +827,52 @@ describe('Auto Navigator public integration', () => {
     mock.component.togglePause();
     await running;
     expect(mock.bridge.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the toolbar with the move handle and keeps it on screen', async () => {
+    const { fixture, component, playback, runWorkflow } = await setup();
+    playback.mockResolvedValueOnce();
+    const running = runWorkflow('demo');
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    try {
+      await vi.waitFor(() => expect(playback).toHaveBeenCalledTimes(1));
+      fixture.detectChanges();
+      const toolbar = root.querySelector<HTMLElement>('[aria-label="Navigator session controls"]')!;
+      vi.spyOn(toolbar, 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 12, 430, 60));
+      const pointer = (target: Element, type: string, clientX: number, clientY: number) =>
+        target.dispatchEvent(new PointerEvent(type, { clientX, clientY, pointerId: 1, bubbles: true }));
+
+      const pause = toolbar.querySelector<HTMLButtonElement>('[aria-label="Pause"]')!;
+      pointer(pause, 'pointerdown', 320, 32);
+      pointer(toolbar, 'pointermove', 440, 112);
+      fixture.detectChanges();
+      expect(toolbar.style.left).toBe('');
+
+      const handle = toolbar.querySelector<HTMLButtonElement>('[aria-label="Move controls"]')!;
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      fixture.detectChanges();
+      expect(toolbar.style.left).toBe('316px');
+
+      pointer(handle.querySelector('path')!, 'pointerdown', 320, 32);
+      pointer(toolbar, 'pointermove', 440, 112);
+      fixture.detectChanges();
+      expect(toolbar.style.left).toBe('420px');
+      expect(toolbar.style.top).toBe('92px');
+
+      pointer(toolbar, 'pointermove', 3000, -100);
+      pointer(toolbar, 'pointerup', 3000, -100);
+      pointer(toolbar, 'pointermove', 440, 112);
+      fixture.detectChanges();
+      expect(toolbar.style.left).toBe(`${window.innerWidth - 430}px`);
+      expect(toolbar.style.top).toBe('0px');
+      expect(toolbar.classList.contains('anv-toolbar-dragging')).toBe(false);
+
+      pause.click();
+      expect(component.phase()).toBe('paused');
+    } finally {
+      component.stop();
+      await running;
+    }
   });
 
   it('restarts interrupted narration even when Pause and Resume happen in the same turn', async () => {

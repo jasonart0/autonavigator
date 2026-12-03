@@ -1,6 +1,7 @@
 import type {
   NavigatorBrainDecision,
   NavigatorBrainProvider,
+  NavigatorDemoProvider,
   NavigatorTranscriptionProvider,
   NavigatorVoiceProvider,
 } from './contracts';
@@ -16,11 +17,12 @@ export function navigatorApiPath(endpoint = '/api/navigator'): string {
 
 /** Connects Navigator to its authenticated, same-origin host backend routes. */
 export function createNavigatorHttpProviders(
-  options: { endpoint?: string; voiceInput?: boolean; headers?: () => HeadersInit } = {},
+  options: { endpoint?: string; voiceInput?: boolean; automaticDemo?: boolean; headers?: () => HeadersInit } = {},
 ): {
   brain: NavigatorBrainProvider;
   voice: NavigatorVoiceProvider;
   transcription?: NavigatorTranscriptionProvider;
+  demo?: NavigatorDemoProvider;
 } {
   const endpoint = navigatorApiPath(options.endpoint);
 
@@ -69,6 +71,18 @@ export function createNavigatorHttpProviders(
         if (!value || typeof value !== 'object' || !('text' in value) || typeof value.text !== 'string')
           throw new Error('The host returned an invalid transcript.');
         return value.text;
+      },
+    } : undefined,
+    demo: options.automaticDemo ? {
+      async next(request, signal) {
+        const value: unknown = await (await post('demo', request, signal)).json();
+        if (!value || typeof value !== 'object' || !('controlId' in value))
+          throw new Error('The host returned an invalid demo action.');
+        if (value.controlId === null) return { controlId: null };
+        if (typeof value.controlId !== 'string' || !('instruction' in value) ||
+            typeof value.instruction !== 'string')
+          throw new Error('The host returned an invalid demo action.');
+        return { controlId: value.controlId, instruction: value.instruction };
       },
     } : undefined,
   };

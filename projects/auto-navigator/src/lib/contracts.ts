@@ -57,6 +57,8 @@ export interface NavigatorFeature {
 
 export interface NavigatorKnowledge {
   version: string;
+  /** The authenticated backend has authorized its isolated demo environment. */
+  automaticDemo?: boolean;
   modules: readonly { id: string; name: string; featureIds: readonly string[] }[];
   screens: readonly { id: string; name: string }[];
   controls: readonly { id: string; screenId: string; label: string; permission?: string }[];
@@ -150,6 +152,17 @@ export interface NavigatorTranscriptionProvider {
   transcribe(audio: Blob, signal: AbortSignal): Promise<string>;
 }
 
+export interface NavigatorDemoRequest {
+  featureId: string;
+  request: string;
+  controls: readonly { id: string; label: string; action: 'click' | 'fill' | 'select' }[];
+  completed: readonly string[];
+}
+
+export interface NavigatorDemoProvider {
+  next(request: NavigatorDemoRequest, signal: AbortSignal): Promise<{ controlId: string | null; instruction?: string }>;
+}
+
 export interface NavigatorActionContext {
   sessionId: string;
   featureId: string;
@@ -214,10 +227,17 @@ export interface NavigatorConfig {
   defaultMode?: NavigatorMode;
   /** Defaults for a narrated explanation, with opt-in read-only demos. */
   presentation?: NavigatorNarrationLines & { demoOnExplain?: boolean };
+  /** Automated interaction runs only on the authorized, isolated demo deployment. */
+  automaticDemo?: {
+    sandboxOrigin: string;
+    isAuthorized(): boolean;
+    modes?: Readonly<Record<string, 'demo' | 'explain' | 'combo'>>;
+  };
   hostBridge: NavigatorHostBridge;
   providers?: {
     brain?: NavigatorBrainProvider;
     voice?: NavigatorVoiceProvider;
     transcription?: NavigatorTranscriptionProvider;
+    demo?: NavigatorDemoProvider;
   };
 }

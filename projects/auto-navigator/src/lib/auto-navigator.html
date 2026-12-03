@@ -22,18 +22,31 @@
       [attr.aria-label]="microphone.state() === 'recording' ? 'Finish voice question' : 'Microphone'"
       [attr.title]="microphone.state() === 'recording' ? 'Finish dictation' : 'Dictate a question'"
       [attr.aria-pressed]="microphone.state() === 'recording'"
+      [disabled]="microphone.state() === 'requesting' || microphone.state() === 'transcribing'"
       (click)="toggleMicrophone()"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="9" y="3" width="6" height="12" rx="3" />
-        <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
+        @if (microphone.state() === 'recording') {
+          <path d="m5 12 4 4L19 6" />
+        } @else {
+          <rect x="9" y="3" width="6" height="12" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
+        }
       </svg>
     </button>
+    @if (!voiceCall() && microphone.state() !== 'idle') {
+      <button class="anv-toolbar-icon" type="button" aria-label="Cancel dictation"
+        title="Cancel dictation" (click)="cancelDictation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18" /></svg>
+      </button>
+    }
   }
 </ng-template>
 
 <ng-template #microphoneStatus>
-  @if (microphone.state() === 'recording') {
+  @if (microphone.state() === 'requesting') {
+    <span role="status">Connecting microphone…</span>
+  } @else if (microphone.state() === 'recording') {
     <span role="status">Recording question…</span>
   } @else if (microphone.state() === 'transcribing') {
     <span role="status">Transcribing question…</span>
@@ -214,9 +227,20 @@
   </dialog>
 }
 
+<ng-template #moveToolbar>
+  <button class="anv-toolbar-icon anv-move" type="button" data-anv-move-handle
+    aria-label="Move controls" title="Drag to move, or use the arrow keys">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+    </svg>
+  </button>
+</ng-template>
+
 @if (voiceCall() && !session() && !modal()) {
-  <section class="anv-toolbar anv-call-toolbar" aria-label="Navigator voice call">
-    <span role="status">
+  <section anvToolbarDrag [(position)]="toolbarPosition"
+    class="anv-toolbar anv-call-toolbar" aria-label="Navigator voice call">
+    <ng-container [ngTemplateOutlet]="moveToolbar" />
+    <span class="anv-call-status" role="status">
       {{ microphone.state() === 'transcribing' ? 'Transcribing' :
          microphone.state() === 'recording' ? 'Listening' : 'Connecting microphone' }}
     </span>
@@ -291,7 +315,9 @@
       </aside>
     }
   }
-  <section class="anv-toolbar" aria-label="Navigator session controls">
+  <section anvToolbarDrag [(position)]="toolbarPosition"
+    class="anv-toolbar" aria-label="Navigator session controls">
+    <ng-container [ngTemplateOutlet]="moveToolbar" />
     <span class="anv-badge anv-toolbar-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
     <span class="anv-wave" aria-hidden="true"
       ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
@@ -306,7 +332,7 @@
     </span>
     <div class="anv-toolbar-controls">
       @if (voiceCall()) {
-        <button type="button" class="anv-call-button" (click)="stop()">Speak</button>
+        <button type="button" class="anv-call-button" (click)="askDuringVoiceDemo()">Speak</button>
       } @else {
         <ng-container [ngTemplateOutlet]="microphoneButton" />
       }

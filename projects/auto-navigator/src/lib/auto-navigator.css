@@ -506,6 +506,17 @@ textarea:focus {
   left: 50%;
   transform: translateX(-50%);
 }
+.anv-toolbar[anvToolbarDrag] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.anv-toolbar.anv-toolbar-positioned {
+  transform: none;
+}
+.anv-toolbar.anv-toolbar-dragging {
+  cursor: grabbing;
+}
 .anv-actions {
   display: flex;
   align-items: center;
@@ -535,6 +546,9 @@ textarea:focus {
 .anv-call-toolbar {
   justify-content: space-between;
   flex-wrap: wrap;
+}
+.anv-call-status {
+  flex: 1;
 }
 .anv-call-button {
   white-space: nowrap;
@@ -632,6 +646,20 @@ textarea:focus {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.anv-toolbar .anv-move {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 32px;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  cursor: grab;
+}
+.anv-toolbar-dragging .anv-move {
+  cursor: grabbing;
+}
+.anv-toolbar .anv-move:focus-visible {
+  outline-color: #a8d8ff;
+}
 .anv-mic-icon {
   opacity: 0.66;
 }
@@ -720,6 +748,9 @@ textarea:focus {
   }
   .anv-toolbar {
     gap: 8px;
+  }
+  .anv-toolbar-badge {
+    display: none;
   }
   .anv-toolbar-controls {
     gap: 2px;

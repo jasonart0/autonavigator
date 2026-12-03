@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { createEhrNavigatorHandler } from './ehr-configured-handler.mjs';
 
 export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: configuredEnv,
@@ -16,11 +17,18 @@ export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: conf
   if (apiBase.protocol !== 'https:' || !apiBase.pathname.endsWith('/'))
     throw new Error('EHR Navigator requires an HTTPS APIEndpoint ending in /.');
   const hostEnv = resolve(projectRoot, '.local/navigator.env');
+  const navigatorEnv = resolve(projectRoot, 'src/app/navigator/.env');
   const envFile = configuredEnv || process.env.AUTO_NAVIGATOR_ENV_FILE ||
+    (existsSync(navigatorEnv) ? navigatorEnv : undefined) ||
     (existsSync(hostEnv) ? hostEnv : undefined) ||
     resolve(projectRoot, '..', 'auto navigator', '.local', 'navigator', '.env');
-  const loadConfig = (name) =>
-    JSON.parse(readFileSync(resolve(projectRoot, 'src/app/navigator', name), 'utf8'));
+  const loadConfig = (name) => {
+    const path = resolve(projectRoot, 'src/app/navigator', name);
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
+  };
+  const settings = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
+  const sandboxBase = process.env.AUTO_NAVIGATOR_SANDBOX_API_BASE ?? settings.AUTO_NAVIGATOR_SANDBOX_API_BASE;
+  const allowSandboxDemo = Boolean(sandboxBase && new URL(sandboxBase).href === apiBase.href);
   const catalogue = {
     demos: loadConfig('demos.config.json'),
     explainers: loadConfig('explainers.config.json'),
@@ -28,7 +36,7 @@ export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: conf
   };
   const handle = createEhrNavigatorHandler({
     apiBase, projectRoot, envFile, createNavigatorProjectAssistant, createNavigatorProjectDiscovery,
-    catalogue,
+    catalogue, allowSandboxDemo,
   });
 
   const recent = [];
@@ -41,7 +49,7 @@ export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: conf
   const server = createServer(async (incoming, outgoing) => {
     const path = incoming.url;
     if (!['/api/navigator/knowledge', '/api/navigator/explain', '/api/navigator/speech',
-      '/api/navigator/transcribe'].includes(path)) return fail(outgoing, 404, 'NAVIGATOR_NOT_FOUND');
+      '/api/navigator/transcribe', '/api/navigator/demo'].includes(path)) return fail(outgoing, 404, 'NAVIGATOR_NOT_FOUND');
     if ((incoming.method === 'POST' && incoming.headers.origin !== origin) ||
         (incoming.headers.origin && incoming.headers.origin !== origin))
       return fail(outgoing, 403, 'NAVIGATOR_FORBIDDEN');

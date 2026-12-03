@@ -1,5 +1,5 @@
-import type { NavigatorFeature, NavigatorHostBridge, NavigatorKnowledge } from './contracts';
-import { navigatorApiPath } from './http-providers';
+import type { NavigatorConfig, NavigatorFeature, NavigatorHostBridge, NavigatorKnowledge } from './contracts';
+import { createNavigatorHttpProviders, navigatorApiPath } from './http-providers';
 import { safeText } from './policy';
 
 export interface NavigatorProjectBridgeOptions {
@@ -9,6 +9,24 @@ export interface NavigatorProjectBridgeOptions {
   headers?(): HeadersInit;
   /** An authenticated transport override for hosts such as bearer-token applications. */
   loadKnowledge?(signal: AbortSignal): Promise<unknown>;
+}
+
+export interface NavigatorDiscoveredOptions extends NavigatorProjectBridgeOptions,
+  Omit<NavigatorConfig, 'hostBridge' | 'providers' | 'apiEndpoint'> {}
+
+/** Shared defaults for discovered features, sandbox tutorials and the voice interface. */
+export function createDiscoveredNavigator(options: NavigatorDiscoveredOptions): NavigatorConfig {
+  const { endpoint, isAuthenticated, onAccessChanged, headers, loadKnowledge, ...config } = options;
+  const path = navigatorApiPath(endpoint);
+  const voiceInput = config.voiceInput ?? true;
+  return {
+    ...config,
+    voiceInput,
+    voiceCall: config.voiceCall ?? voiceInput,
+    apiEndpoint: path,
+    hostBridge: createNavigatorProjectBridge({ endpoint: path, isAuthenticated, onAccessChanged, headers, loadKnowledge }),
+    providers: createNavigatorHttpProviders({ endpoint: path, headers, voiceInput, automaticDemo: !!config.automaticDemo }),
+  };
 }
 
 const identifier = /^[a-zA-Z0-9_-]{1,80}$/;
@@ -135,5 +153,7 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
     moduleIds.add(id);
     modules.push({ id, name, featureIds: ids });
   }
-  return { version, modules, screens: [], controls: [], features: [...features.values()] };
+  return { version, modules, screens: [], controls: [], features: [...features.values()],
+    ...(knowledge?.['automaticDemo'] === true ? { automaticDemo: true } : {}),
+  };
 }

@@ -34,6 +34,8 @@ import { runWalkthrough } from './walkthrough';
 import { brainErrorMessage, missingBrainMessage } from './provider-errors';
 import { NavigatorMicrophone } from './microphone';
 import { NavigatorScreenRecording } from './screen-recording';
+import { NavigatorToolbarDrag } from './toolbar-drag';
+import { runAutomaticDemo } from './automatic-demo';
 
 interface Run {
   id: string;
@@ -53,7 +55,7 @@ type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
     '[style.--anv-brand-primary]': 'primary',
     '[style.--anv-brand-dark]': 'dark',
   },
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, NavigatorToolbarDrag],
   templateUrl: './auto-navigator.html',
   styleUrl: './auto-navigator.css',
 })
@@ -81,6 +83,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.hasVoice() && this.providers?.brain
   ));
   protected readonly voiceCall = signal(false);
+  protected readonly toolbarPosition = signal<{ x: number; y: number } | null>(null);
   private callAudio?: AudioContext;
   protected readonly microphone = new NavigatorMicrophone();
   protected readonly screenRecording = new NavigatorScreenRecording();
@@ -103,6 +106,9 @@ export class AutoNavigatorComponent implements OnDestroy {
   private previousStep?: string;
   private lastRun?: { request: string; mode: NavigatorMode; topics: readonly string[] };
   private target?: NavigatorLocation;
+  private demoTarget?: HTMLElement;
+  private voiceMonitor?: Run;
+  private resumeAfterQuestion = false;
   private frame?: number;
   private sequence = 0;
 
@@ -164,7 +170,8 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly dark = this.color(this.config?.branding?.darkColor);
   readonly logo = this.logoUrl(this.config?.branding?.logoUrl);
   readonly canExplain = computed(
-    () => this.available() && !!this.providers?.brain && !!this.prompt().trim(),
+    () => this.available() && !!this.providers?.brain && !!this.prompt().trim() &&
+      this.microphone.state() === 'idle',
   );
   protected readonly sessionStatus = computed(() => {
     if (this.paused()) return 'Paused';
@@ -275,11 +282,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       while (this.callAudio === audio && this.host.isAuthenticated()) {
         const transcript = await this.microphone.toggle(provider, audio);
         if (this.callAudio !== audio || !this.host.isAuthenticated()) return;
-        if (!transcript) {
-          this.open();
-          this.notice.set('The voice call ended after a quiet turn.');
-          return;
-        }
+        if (!transcript?.trim()) continue;
         this.prompt.set(transcript);
         await this.explain();
         if (this.modal() || this.notice()) {
@@ -287,10 +290,11 @@ export class AutoNavigatorComponent implements OnDestroy {
           return;
         }
       }
-    } catch {
+    } catch (error) {
       if (this.callAudio === audio && this.host.isAuthenticated()) {
         this.open();
-        this.notice.set('The voice call could not continue. You can call again or type a question.');
+        this.notice.set(this.microphoneError(error,
+          'The voice call could not continue. You can call again or type a question.'));
       }
     } finally {
       if (this.callAudio === audio) this.endVoiceCall();
@@ -300,6 +304,67 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected finishVoiceTurn(): void {
     const provider = this.providers?.transcription;
     if (provider && this.microphone.state() === 'recording') void this.microphone.toggle(provider);
+  }
+
+  protected askDuringVoiceDemo(): void {
+    const run = this.voiceMonitor;
+    if (run && this.active(run)) this.pauseForVoiceQuestion();
+    else this.stop();
+  }
+
+  private pauseForVoiceQuestion(): void {
+    if (!this.paused()) {
+      this.resumeAfterQuestion = true;
+      this.togglePause();
+    }
+  }
+
+  private async monitorDemoVoice(run: Run, audio: AudioContext): Promise<void> {
+    const provider = this.providers?.transcription;
+    const brain = this.providers?.brain;
+    const config = this.config;
+    const host = this.host;
+    if (!provider || !brain || !config || !host) return;
+    this.voiceMonitor = run;
+    const signal = run.controller.signal;
+    try {
+      while (this.active(run) && this.callAudio === audio) {
+        const transcript = await this.microphone.toggle(provider, audio, () => this.pauseForVoiceQuestion());
+        if (!this.active(run) || this.callAudio !== audio) return;
+        const question = transcript && this.sanitize(transcript);
+        if (question) {
+          this.pauseForVoiceQuestion();
+          this.voiceNotice.set('Answering your question…');
+          const previous = this.narration();
+          const knowledge = await bounded(signal, (cancel) => this.loadCatalogue(cancel));
+          const input = brainRequest(question, 'guide', config.applicationName, knowledge, host,
+            this.previousFeature, this.previousStep);
+          const answer = await bounded(signal, (cancel) => brain.explain(input, cancel));
+          const text = safeText(answer.explanation);
+          this.voiceNotice.set('');
+          if (text) await this.sessionNarration.say(text, true, signal, async <T>(operation: () => T): Promise<Awaited<T>> => {
+            signal.throwIfAborted();
+            if (!host.isAuthenticated()) throw new Error('The host session changed.');
+            return await operation();
+          });
+          if (this.active(run)) this.narration.set(previous);
+        }
+        this.resumeVoiceDemo(run);
+      }
+    } catch {
+      if (this.active(run)) {
+        this.voiceNotice.set('The mic could not answer during the demo. You can still use the call after the demo.');
+        this.resumeVoiceDemo(run);
+      }
+    } finally {
+      if (this.voiceMonitor === run) this.voiceMonitor = undefined;
+    }
+  }
+
+  private resumeVoiceDemo(run: Run): void {
+    if (!this.active(run) || !this.resumeAfterQuestion) return;
+    this.resumeAfterQuestion = false;
+    if (this.paused()) this.togglePause();
   }
 
   protected endVoiceCall(): void {
@@ -315,9 +380,11 @@ export class AutoNavigatorComponent implements OnDestroy {
     const provider = this.providers?.transcription;
     if (!provider || !this.hasMicrophone() || !this.host?.isAuthenticated()) return;
     const run = this.session();
-    if (this.microphone.state() === 'idle' && run) {
-      this.askFollowUp();
-      if (!this.paused()) this.togglePause();
+    const status = run ? this.voiceNotice : this.notice;
+    const starting = this.microphone.state() === 'idle';
+    if (starting) {
+      if (run && !this.followUp()) this.askFollowUp();
+      status.set('');
     }
     try {
       const transcript = await this.microphone.toggle(provider);
@@ -325,13 +392,24 @@ export class AutoNavigatorComponent implements OnDestroy {
       const request = this.sanitize(transcript);
       if (!request) throw new Error('Unsupported question.');
       this.prompt.set(request);
-    } catch {
+    } catch (error) {
       if (run ? this.active(run) : this.modal()) {
-        const message = 'The microphone could not prepare a question. You can type it instead.';
-        if (run) this.voiceNotice.set(message);
-        else this.notice.set(message);
+        status.set(this.microphoneError(error,
+          'The microphone could not prepare a question. You can try again or type it.'));
       }
     }
+  }
+
+  protected cancelDictation(): void {
+    this.microphone.cancel();
+  }
+
+  private microphoneError(error: unknown, fallback: string): string {
+    if (error instanceof DOMException && error.name === 'NotAllowedError')
+      return 'Allow microphone access in your browser to speak to Navigator.';
+    if (error instanceof DOMException && error.name === 'NotFoundError')
+      return 'Connect a microphone and try again.';
+    return fallback;
   }
 
   private dismissRequest(): void {
@@ -507,6 +585,15 @@ export class AutoNavigatorComponent implements OnDestroy {
           : undefined;
       const workflow = plan.workflow || automaticDemo;
       if (automaticDemo) run.mode = 'demo';
+      const automatic = config.automaticDemo;
+      const demoProvider = this.providers?.demo;
+      const modeForFeature = automatic?.modes?.[plan.feature.id] ?? automatic?.modes?.[plan.feature.name] ?? 'combo';
+      const authorizedDemo = () => !!automatic && host.isAuthenticated() && automatic.isAuthorized() &&
+        this.document.location?.origin === automatic.sandboxOrigin;
+      const discoverDemo = !workflow && !selection && !!demoProvider && latest.automaticDemo === true && authorizedDemo() &&
+        modeForFeature !== 'explain' && decision.intent !== 'location' &&
+        !/\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(request);
+      if (discoverDemo) run.mode = 'demo';
       const lines = present
         ? presentationLines(config.applicationName, plan.feature, config.presentation, decision.closing)
         : undefined;
@@ -517,13 +604,40 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (!this.active(run)) return;
       if (this.previousFeature !== plan.feature.id) this.previousStep = undefined;
       this.previousFeature = plan.feature.id;
+      if ((discoverDemo || workflow) && automatic && this.callAudio)
+        void this.monitorDemoVoice(run, this.callAudio);
       if (!workflow && !topicId && decision.intent === 'location' && config.navigateOnLocation) {
         await this.showLocation(run, plan.feature.id, plan.feature.location);
       }
       const opening = lines && safeText(`${lines.intro}\n\n${plan.explanation}`);
-      if (lines && !opening) await this.say(run, lines.intro, true);
-      await this.say(run, opening || plan.explanation, !workflow);
-      if (workflow) {
+      if (!discoverDemo || modeForFeature !== 'demo') {
+        if (lines && !opening) await this.say(run, lines.intro, true);
+        await this.say(run, opening || plan.explanation, !workflow && !discoverDemo);
+      }
+      if (discoverDemo) {
+        const steps = await runAutomaticDemo({ document: this.document, signal: run.controller.signal,
+          authorized: authorizedDemo, provider: demoProvider, approvedFeatures: approvedFeatures(latest, host),
+          whenReady: (operation) => this.whenReady(run, operation),
+          highlight: (element, instruction, index) => {
+            this.demoTarget = element;
+            this.progress.set(String(index));
+            this.narration.set(instruction);
+            this.controlled.set(true);
+            element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            this.position();
+          },
+          clearHighlight: () => {
+            this.demoTarget = undefined;
+            this.controlled.set(false);
+            this.focus.set(null);
+          },
+          say: (instruction) => this.say(run, instruction, true),
+        }, plan.feature, request);
+        if (!steps) {
+          this.voiceNotice.set('Navigator could not verify a demo action on this screen.');
+          await this.say(run, 'Which screen or action would you like to see?', true);
+        }
+      } else if (workflow) {
         await runWalkthrough(
           {
             id: run.id,
@@ -646,7 +760,7 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   private position(): void {
     const view = this.document.defaultView;
-    const element = this.target && this.control(this.target);
+    const element = this.demoTarget?.isConnected ? this.demoTarget : this.target && this.control(this.target);
     const rect = element && element.getBoundingClientRect();
     if (!view || !element || !rect) {
       this.focus.set(null);
@@ -681,7 +795,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     const signal = run.controller.signal;
     const view = this.document.defaultView;
     const schedule = () => {
-      if (!view || this.frame !== undefined || !this.target) return;
+      if (!view || this.frame !== undefined || (!this.target && !this.demoTarget)) return;
       this.frame = view.requestAnimationFrame(() => {
         this.frame = undefined;
         if (this.active(run)) this.position();
@@ -801,6 +915,9 @@ export class AutoNavigatorComponent implements OnDestroy {
     const run = this.session();
     this.session.set(null);
     run?.controller.abort();
+    this.voiceMonitor = undefined;
+    this.resumeAfterQuestion = false;
+    this.demoTarget = undefined;
     this.microphone.cancel();
     this.sessionNarration.stop();
     this.confirm(false);
