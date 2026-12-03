@@ -31,10 +31,12 @@ export function createEhrNavigatorHandler({
   const discovery = createNavigatorProjectDiscovery({ projectRoot });
   const identify = new WeakMap();
   const narration = new Map();
-  const moduleSpeech = new Set(moduleDemos.flatMap((demo) => {
+  const moduleSpeech = moduleDemos.map((demo) => {
     const copy = moduleDemoLines(demo);
-    return [...Object.values(copy), `${copy.intro}\n\n${copy.description}`];
-  }));
+    const lines = new Set([copy.intro, copy.description, copy.open, copy.overview, copy.result, copy.outro,
+      ...copy.steps, `${copy.intro}\n\n${copy.description}`]);
+    return { lines, permission: demo.permission };
+  });
   const demoSpeech = patientDemo && new Set([
     patientDemo.intro,
     patientDemo.description,
@@ -91,7 +93,9 @@ export function createEhrNavigatorHandler({
         .replace(/ please$/, '');
       if (patientDemo?.aliases.includes(command)) return 'Add Patient';
       const module = findModuleDemo(moduleDemos, question);
-      if (module && question !== `Explain ${module.name}.`) return `Explain ${module.name}.`;
+      if (module && !module.preview && question !== `Explain ${module.name}.`) {
+        return `Explain ${module.name}.`;
+      }
       const words = ' ' + normalize(question) + ' ';
       const entries = (await load(caller, signal)).features;
       const feature = [...entries].sort((a, b) => b.name.length - a.name.length)
@@ -104,7 +108,8 @@ export function createEhrNavigatorHandler({
     },
     async approveNarration(text, caller, signal) {
       if (demoSpeech?.has(text)) return caller.rights.has(patientDemo.permission);
-      if (moduleSpeech.has(text)) return true;
+      if (moduleSpeech.some(({ lines, permission }) =>
+        lines.has(text) && (!permission || caller.rights.has(permission)))) return true;
       const approved = narration.get(caller.key);
       return !!approved && approved.expires > Date.now() && approved.texts.has(text) &&
         (await load(caller, signal)).features.some(({ id }) => id === approved.id);

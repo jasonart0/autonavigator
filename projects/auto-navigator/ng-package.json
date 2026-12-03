@@ -5,7 +5,11 @@
     "server/index.mjs",
     "server/index.d.mts",
     "server/project-discovery.mjs",
-    "server/project-assistant.mjs"
+    "server/project-assistant.mjs",
+    "server/configured-narration.mjs",
+    "server/ehr-configured-handler.mjs",
+    "server/ehr-local.mjs",
+    "server/ehr-proxy.json"
   ],
   "lib": {
     "entryFile": "src/public-api.ts"

@@ -56,6 +56,11 @@ async function run(): Promise<void> {
       () => root.querySelector<HTMLTextAreaElement>('dialog:modal textarea'),
       'open request modal',
     );
+    if (keyState === 'missing') {
+      const launcherStyle = getComputedStyle(launcher);
+      check(launcherStyle.visibility === 'visible' && Number(launcherStyle.opacity) > 0,
+        'the launcher stays visible after opening Navigator');
+    }
     field.value = 'add lead';
     field.dispatchEvent(new Event('input', { bubbles: true }));
     const submit = await waitFor(
@@ -116,7 +121,89 @@ async function run(): Promise<void> {
     openClicks === 1 && !form.hidden && saved.hidden,
     'explicit workflow opens the fixture form and waits for confirmation',
   );
+  const callout = root.querySelector('.anv-step-callout');
+  const calloutRect = callout?.getBoundingClientRect();
+  const shield = root.querySelector('.anv-shield');
+  check(
+    shield && getComputedStyle(shield).cursor === 'default' &&
+      getComputedStyle(launcher).visibility === 'visible' &&
+      Number(getComputedStyle(launcher).opacity) > 0,
+    'the user cursor and the launcher stay visible during an automated step',
+  );
+  check(
+    root.querySelectorAll('.anv-highlight i').length === 4 &&
+      root.querySelector('.anv-cursor svg') &&
+      callout?.querySelector('.anv-step-number')?.textContent?.trim() === '2' &&
+      callout.querySelector('strong')?.textContent?.trim() === 'Select this option' &&
+      calloutRect && calloutRect.left >= 0 && calloutRect.right <= innerWidth &&
+      calloutRect.top >= 0 && calloutRect.bottom <= innerHeight,
+    'the step callout and click highlight are visible and anchored within the viewport',
+  );
+  let captureOptions: DisplayMediaStreamOptions | undefined;
+  let captureEnded = false;
+  let narrationIncluded = false;
+  let captureHandle: string | undefined;
+  const track = Object.assign(new EventTarget(), {
+    readyState: 'live',
+    getCaptureHandle: () => ({ handle: captureHandle }),
+    stop: () => { captureEnded = true; },
+  });
+  Object.defineProperty(navigator.mediaDevices, 'setCaptureHandleConfig', {
+    configurable: true,
+    value: ({ handle }: { handle?: string }) => { captureHandle = handle; },
+  });
+  Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {
+    configurable: true,
+    value: async (options: DisplayMediaStreamOptions) => {
+      captureOptions = options;
+      const audioTracks: MediaStreamTrack[] = [];
+      return {
+        getTracks: () => [track, ...audioTracks],
+        getVideoTracks: () => [track],
+        getAudioTracks: () => [],
+        addTrack: (audio: MediaStreamTrack) => {
+          audioTracks.push(audio);
+          narrationIncluded = audio.kind === 'audio';
+        },
+      };
+    },
+  });
+  Object.defineProperty(window, 'MediaRecorder', {
+    configurable: true,
+    value: class {
+      state = 'inactive';
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['test video'], { type: 'video/webm' }) });
+        this.onstop?.();
+      }
+    },
+  });
+  const record = await waitFor(
+    () => root.querySelector<HTMLButtonElement>('button[aria-label="Record screen"]'),
+    'Record screen beside the walkthrough controls',
+  );
+  check(!captureOptions, 'screen sharing starts only after the Record screen button is clicked');
+  record.click();
+  await waitFor(
+    () => root.querySelector<HTMLButtonElement>('button[aria-label="Stop recording"]'),
+    'Stop recording control',
+  );
+  await waitFor(() => confirm.disabled ? undefined : confirm, 'walkthrough resumes after capture approval');
   confirm.click();
+  const save = await waitFor(
+    () => root.querySelector<HTMLAnchorElement>('.anv-recording-panel a[download]'),
+    'download link for the screen recording',
+  );
+  check(
+    captureEnded && captureOptions?.audio === false && narrationIncluded &&
+      save.href.startsWith('blob:') &&
+      save.download.endsWith('.webm'),
+    'completing the walkthrough offers a local video with a narration track and no display audio',
+  );
   await waitFor(
     () =>
       root

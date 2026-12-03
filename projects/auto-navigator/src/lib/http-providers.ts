@@ -16,7 +16,7 @@ export function navigatorApiPath(endpoint = '/api/navigator'): string {
 
 /** Connects Navigator to its authenticated, same-origin host backend routes. */
 export function createNavigatorHttpProviders(
-  options: { endpoint?: string; voiceInput?: boolean } = {},
+  options: { endpoint?: string; voiceInput?: boolean; headers?: () => HeadersInit } = {},
 ): {
   brain: NavigatorBrainProvider;
   voice: NavigatorVoiceProvider;
@@ -26,12 +26,15 @@ export function createNavigatorHttpProviders(
 
   async function post(route: string, data: unknown, signal: AbortSignal): Promise<Response> {
     const form = data instanceof FormData;
+    const headers = new Headers(options.headers?.());
+    if (form) headers.delete('Content-Type');
+    else headers.set('Content-Type', 'application/json');
     const response = await fetch(`${endpoint}/${route}`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'error',
       cache: 'no-store',
-      headers: form ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: form ? data : JSON.stringify(data),
       signal,
     });

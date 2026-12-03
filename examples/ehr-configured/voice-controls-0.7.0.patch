@@ -1,0 +1,11 @@
+diff --git a/src/app/header-main/header-main.component.html b/src/app/header-main/header-main.component.html
+--- a/src/app/header-main/header-main.component.html
++++ b/src/app/header-main/header-main.component.html
+@@ -272,3 +272,6 @@
+       <li class="nav-item">
+-        <ehr-navigator [recording]="true" [dialog]="true" [voice]="true" />
++        <ehr-navigator
++          [recording]="true" [dialog]="true" [voice]="true"
++          [microphone]="true" [voiceCall]="true"
++        />
+       </li>

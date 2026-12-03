@@ -48,6 +48,8 @@ export interface NavigatorFeature {
   location?: NavigatorLocation;
   workflows?: readonly NavigatorWorkflow[];
   presentation?: NavigatorNarrationLines & {
+    /** Suppress the standard intro and outro for a standalone explanation or demo. */
+    narration?: false;
     /** Approved demo for typed explanations. Every step must be read-only and allow Demo. */
     demoWorkflowId?: string;
   };

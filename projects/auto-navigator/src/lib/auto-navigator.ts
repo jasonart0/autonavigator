@@ -7,10 +7,14 @@ import {
   PLATFORM_ID,
   ViewEncapsulation,
   afterRenderEffect,
+  booleanAttribute,
   computed,
+  effect,
   inject,
+  input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import type {
@@ -29,6 +33,7 @@ import { planWalkthrough, presentationLines } from './walkthrough-plan';
 import { runWalkthrough } from './walkthrough';
 import { brainErrorMessage, missingBrainMessage } from './provider-errors';
 import { NavigatorMicrophone } from './microphone';
+import { NavigatorScreenRecording } from './screen-recording';
 
 interface Run {
   id: string;
@@ -53,20 +58,40 @@ type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
   styleUrl: './auto-navigator.css',
 })
 export class AutoNavigatorComponent implements OnDestroy {
+  readonly recordingEnabled = input(true, { alias: 'recording', transform: booleanAttribute });
+  readonly dialogEnabled = input(true, { alias: 'dialog', transform: booleanAttribute });
+  readonly voiceEnabled = input(true, { alias: 'voice', transform: booleanAttribute });
+  readonly microphoneEnabled = input(true, { alias: 'microphone', transform: booleanAttribute });
+  readonly voiceCallEnabled = input(true, { alias: 'voiceCall', transform: booleanAttribute });
   private readonly config = inject(NAVIGATOR_CONFIG, { optional: true });
   private readonly document = inject(DOCUMENT);
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly host = this.config?.hostBridge;
   private readonly requestDialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
   private readonly providers = this.config?.providers;
-  protected readonly hasVoice = !!this.providers?.voice;
-  protected readonly hasMicrophone = !!(this.config?.voiceInput && this.providers?.transcription);
-  protected readonly canCall = !!(
-    this.config?.voiceCall && this.hasMicrophone && this.hasVoice && this.providers?.brain
+  protected readonly hasVoice = computed(() => this.voiceEnabled() && !!this.providers?.voice);
+  private readonly canCaptureVoice = computed(
+    () => this.voiceEnabled() && !!(this.config?.voiceInput && this.providers?.transcription),
   );
+  protected readonly hasMicrophone = computed(
+    () => this.microphoneEnabled() && this.canCaptureVoice(),
+  );
+  protected readonly canCall = computed(() => !!(
+    this.voiceCallEnabled() && this.config?.voiceCall && this.canCaptureVoice() &&
+    this.hasVoice() && this.providers?.brain
+  ));
   protected readonly voiceCall = signal(false);
   private callAudio?: AudioContext;
   protected readonly microphone = new NavigatorMicrophone();
+  protected readonly screenRecording = new NavigatorScreenRecording();
+  protected readonly recordButtonLabel = computed(() => {
+    switch (this.screenRecording.state()) {
+      case 'requesting': return 'Choose a screen';
+      case 'recording': return 'Stop recording';
+      case 'stopping': return 'Preparing video';
+      default: return 'Record screen';
+    }
+  });
   private readonly lifetime = new AbortController();
   private readonly unsubscribe?: () => void;
   private readonly unsubscribeKnowledge?: () => void;
@@ -97,6 +122,8 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.phase,
     this.providers?.voice,
     this.config?.preferredLanguage,
+    (player) => this.screenRecording.connectNarration(player),
+    () => this.voiceEnabled(),
   );
   readonly narration = this.sessionNarration.text;
   readonly voiceNotice = this.sessionNarration.notice;
@@ -106,8 +133,11 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly followUp = signal(false);
   readonly audioReady = this.sessionNarration.audioReady;
   readonly progress = signal('');
+  protected readonly stepNumber = computed(() => this.progress().split(' / ')[0]);
   readonly focus = signal<{
-    x: number; y: number; width: number; height: number; tooltipAbove: boolean;
+    x: number; y: number; width: number; height: number;
+    calloutX: number; calloutY: number; calloutSide: 'left' | 'right' | 'above' | 'below';
+    interactive: boolean;
   } | null>(null);
   readonly controlled = signal(false);
   readonly available = signal(false);
@@ -144,6 +174,28 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   constructor() {
     if (!this.browser || !this.host) return;
+    effect(() => {
+      const recording = this.recordingEnabled();
+      const dialog = this.dialogEnabled();
+      const voice = this.voiceEnabled();
+      const microphone = this.microphoneEnabled();
+      const voiceCall = this.voiceCallEnabled();
+      untracked(() => {
+        if (!recording) this.screenRecording.reset();
+        if (!dialog) {
+          this.clearRequestContext();
+          this.dismissRequest();
+          this.followUp.set(false);
+          this.feedback.set(false);
+        }
+        if (!voice || !voiceCall) this.endVoiceCall();
+        if (!voice || (!microphone && !this.voiceCall())) this.microphone.cancel();
+        if (!voice) {
+          this.sessionNarration.stop();
+          this.voiceNotice.set('');
+        }
+      });
+    });
     afterRenderEffect({
       write: () => {
         const dialog = this.requestDialog()?.nativeElement;
@@ -154,6 +206,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     });
     this.available.set(this.host.isAuthenticated());
     this.unsubscribe = this.host.onAccessChanged?.(() => {
+      this.screenRecording.reset();
       this.close();
       this.previousFeature = undefined;
       this.previousStep = undefined;
@@ -183,7 +236,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   open(): void {
-    if (!this.host?.isAuthenticated() || this.session()) return;
+    if (!this.dialogEnabled() || !this.host?.isAuthenticated() || this.session()) return;
     this.available.set(true);
     this.feedback.set(false);
     this.notice.set(this.providers?.brain ? '' : missingBrainMessage);
@@ -201,7 +254,7 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   protected async startVoiceCall(): Promise<void> {
     const provider = this.providers?.transcription;
-    if (!this.canCall || !provider || !this.host?.isAuthenticated() ||
+    if (!this.canCall() || !provider || !this.host?.isAuthenticated() ||
         this.voiceCall() || this.session()) return;
     let audio: AudioContext;
     try {
@@ -230,7 +283,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         this.prompt.set(transcript);
         await this.explain();
         if (this.modal() || this.notice()) {
-          if (!this.modal()) this.modal.set(true);
+          if (!this.modal() && this.dialogEnabled()) this.modal.set(true);
           return;
         }
       }
@@ -260,7 +313,7 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   protected async toggleMicrophone(): Promise<void> {
     const provider = this.providers?.transcription;
-    if (!provider || !this.hasMicrophone || !this.host?.isAuthenticated()) return;
+    if (!provider || !this.hasMicrophone() || !this.host?.isAuthenticated()) return;
     const run = this.session();
     if (this.microphone.state() === 'idle' && run) {
       this.askFollowUp();
@@ -421,9 +474,10 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
       if (topicId && decision.featureId !== topicId) throw new Error('The assistant returned an unapproved topic.');
       const latest = await this.knowledge(run);
-      const present = !!(
+      const featurePresentation = latest.features.find(({ id }) => id === decision.featureId)?.presentation;
+      const present = featurePresentation?.narration !== false && !!(
         config.presentation || safeText(decision.closing, 500) ||
-        latest.features.find(({ id }) => id === decision.featureId)?.presentation
+        featurePresentation
       );
       const plan = planWalkthrough(
         latest,
@@ -436,7 +490,7 @@ export class AutoNavigatorComponent implements OnDestroy {
               workflowId: decision.workflowId,
               explanation: decision.explanation,
             },
-        !present,
+        !present && !featurePresentation?.demoWorkflowId,
       );
       const presentationDemo = config.presentation?.demoOnExplain
         ? verifiedPresentationDemo(latest, host, plan.feature) : undefined;
@@ -512,12 +566,12 @@ export class AutoNavigatorComponent implements OnDestroy {
       const options = relatedTopics(latest, host, plan.feature);
       if (!selection && !topicId && decision.intent === 'explanation' &&
           decision.exploreAll && options.module && options.topics.length) {
-        this.stop();
+        this.clearSession();
         await this.exploreTopics(options.topics);
         return;
       }
       if (topics.length > 1) {
-        this.stop();
+        this.clearSession();
         await this.startRequest(mode, undefined, topics.slice(1), replayTopics);
         return;
       }
@@ -591,13 +645,36 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   private position(): void {
-    const rect = this.target && this.control(this.target)?.getBoundingClientRect();
-    this.focus.set(
-      rect ? {
-        x: rect.left, y: rect.top, width: rect.width, height: rect.height,
-        tooltipAbove: rect.top + rect.height / 2 > (this.document.defaultView?.innerHeight ?? 0) / 2,
-      } : null,
-    );
+    const view = this.document.defaultView;
+    const element = this.target && this.control(this.target);
+    const rect = element && element.getBoundingClientRect();
+    if (!view || !element || !rect) {
+      this.focus.set(null);
+      return;
+    }
+    const margin = 12;
+    const calloutWidth = Math.min(306, Math.max(0, view.innerWidth - margin * 2));
+    const centeredX = Math.max(margin, Math.min(
+      rect.left + (rect.width - calloutWidth) / 2,
+      view.innerWidth - calloutWidth - margin,
+    ));
+    const centeredY = rect.top + rect.height / 2;
+    const gap = 42;
+    let placement: { calloutX: number; calloutY: number; calloutSide: 'left' | 'right' | 'above' | 'below' };
+    if (rect.right + gap + calloutWidth <= view.innerWidth - margin) {
+      placement = { calloutX: rect.right + gap, calloutY: centeredY, calloutSide: 'right' };
+    } else if (rect.left - gap - calloutWidth >= margin) {
+      placement = { calloutX: rect.left - gap - calloutWidth, calloutY: centeredY, calloutSide: 'left' };
+    } else if (centeredY > view.innerHeight / 2) {
+      placement = { calloutX: centeredX, calloutY: rect.top - 20, calloutSide: 'above' };
+    } else {
+      placement = { calloutX: centeredX, calloutY: rect.bottom + 20, calloutSide: 'below' };
+    }
+    this.focus.set({
+      x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+      interactive: element.matches('button, a[href], input, select, textarea, [role="button"], [role="tab"]'),
+      ...placement,
+    });
   }
 
   private attachSessionEvents(run: Run): void {
@@ -631,7 +708,26 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   speaker(): void {
-    this.sessionNarration.toggleSpeaker();
+    if (this.voiceEnabled()) this.sessionNarration.toggleSpeaker();
+  }
+
+  protected async toggleScreenRecording(): Promise<void> {
+    if (!this.recordingEnabled()) return;
+    if (this.screenRecording.state() === 'recording') {
+      this.screenRecording.finish();
+    } else if (this.screenRecording.state() === 'idle' && !this.screenRecording.file() &&
+        this.session() && this.host?.isAuthenticated()) {
+      const run = this.session();
+      const resumeAfterPrompt = !this.paused();
+      if (resumeAfterPrompt) this.togglePause();
+      await this.screenRecording.start(this.hasVoice());
+      if (resumeAfterPrompt && this.session() === run && this.paused()) this.togglePause();
+    }
+  }
+
+  protected stopFromToolbar(): void {
+    if (this.voiceCall()) this.endVoiceCall();
+    else this.stop();
   }
 
   togglePause(): void {
@@ -667,7 +763,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   askFollowUp(): void {
-    if (!this.session()) return;
+    if (!this.dialogEnabled() || !this.session()) return;
     if (!this.paused()) this.togglePause();
     this.prompt.set('');
     this.followUp.set(true);
@@ -697,6 +793,11 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   stop(): void {
+    this.screenRecording.finish();
+    this.clearSession();
+  }
+
+  private clearSession(): void {
     const run = this.session();
     this.session.set(null);
     run?.controller.abort();
@@ -725,9 +826,11 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   private fail(message: string, showContext = true): void {
     this.stop();
-    this.modal.set(true);
     this.notice.set(message);
-    if (showContext) void this.loadRequestContext();
+    if (this.dialogEnabled()) {
+      this.modal.set(true);
+      if (showContext) void this.loadRequestContext();
+    }
   }
   private active(run: Run): boolean {
     return this.session() === run && !run.controller.signal.aborted;
@@ -794,6 +897,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.screenRecording.reset();
     this.clearRequestContext();
     this.lifetime.abort();
     try {

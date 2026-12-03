@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { env } from 'node:process';
 import { parseEnv } from 'node:util';
 import { createProjectAssistant } from './project-assistant.mjs';
+import { createNavigatorProjectDiscovery } from './project-discovery.mjs';
+import { startEhrLocal } from './ehr-local.mjs';
 export { createNavigatorProjectDiscovery } from './project-discovery.mjs';
+export { createConfiguredNarration } from './configured-narration.mjs';
+
+/** Starts the configured Maximus EHR localhost integration using the host's existing CLI and session API. */
+export function startEhrNavigatorLocal(options = {}) {
+  startEhrLocal({ ...options, createNavigatorProjectAssistant, createNavigatorProjectDiscovery });
+}
 
 const intents = [
   'location',
@@ -14,6 +22,7 @@ const intents = [
 ];
 const defaultBrainModel = 'gpt-5.4-mini';
 const decisionToolName = 'propose_navigator_decision';
+const tutorialVoice = 'Address the user directly in a tutorial voice. Use "you can" to describe options and "you should" for recommended steps. Use "you will" for a verified result. Name Navigator when describing what it does. Avoid first-person phrases such as "I will", "I can", and "I recommend".';
 
 /** Authenticated, explain-only project discovery and OpenAI routes. */
 export function createNavigatorProjectAssistant(options) {
@@ -40,6 +49,16 @@ function boundedText(value, limit) {
     throw new Error('The Navigator request contains missing or oversized text.');
   }
   return value.trim();
+}
+
+function tutorialText(value, limit) {
+  return boundedText(value, limit)
+    .replace(/\bI(?:['’]ll| will| can) show you\b/gi, 'You can see')
+    .replace(/\bI(?:['’]ll| will| can) help you\s+(?:to\s+)?/gi, 'You can ')
+    .replace(/\bI(?:['’]ll| will| can)\b(?!['’]t|\s+not\b)/gi, 'You can')
+    .replace(/\bI recommend (?:that )?you\s+/gi, 'You should ')
+    .replace(/\bI recommend\b/gi, 'You can try')
+    .slice(0, limit).trimEnd();
 }
 
 function readDecision(result, features, selectedWorkflow, useFunctionTool) {
@@ -96,8 +115,8 @@ function readDecision(result, features, selectedWorkflow, useFunctionTool) {
 
   return {
     intent: !selectedWorkflow && runsWorkflow ? 'explanation' : intent,
-    ...(explanation == null ? {} : { explanation: boundedText(explanation, 2500) }),
-    ...(closing == null ? {} : { closing: boundedText(closing, 500) }),
+    ...(explanation == null ? {} : { explanation: tutorialText(explanation, 2500) }),
+    ...(closing == null ? {} : { closing: tutorialText(closing, 500) }),
     ...(!selectedWorkflow && intent === 'explanation' && exploreAll === true &&
       feature?.id.startsWith('module-') ? { exploreAll: true } : {}),
     ...(feature ? { featureId: feature.id } : {}),
@@ -146,7 +165,14 @@ export function createNavigatorOpenAI(options = {}) {
     )?.trim() || defaultBrainModel;
   const routineEffort = options.reasoningEffort ?? (brainModel === defaultBrainModel ? 'low' : undefined);
   const speechModel = options.speechModel?.trim() || 'gpt-4o-mini-tts';
-  const voice = options.voice?.trim() || 'coral';
+  const voice = (
+    options.voice ?? env.AUTO_NAVIGATOR_OPENAI_VOICE ?? local.AUTO_NAVIGATOR_OPENAI_VOICE
+  )?.trim() || 'coral';
+  const speechInstructions = (
+    options.speechInstructions ??
+    env.AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS ??
+    local.AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS
+  )?.trim();
   const transcriptionModel = options.transcriptionModel?.trim() || 'gpt-transcribe';
 
   async function reportUsage(operation, model, usage, amounts) {
@@ -249,9 +275,9 @@ export function createNavigatorOpenAI(options = {}) {
           store: false,
           max_output_tokens: effort && effort !== 'none' ? 1_600 : 400,
           ...(effort ? { reasoning: { effort } } : {}),
-          instructions: selectedWorkflow
+          instructions: tutorialVoice + ' ' + (selectedWorkflow
             ? 'Use only approved catalogue IDs. Return intent workflow for the exact selectedWorkflow IDs and explain what it will do in at most two short sentences. Add a short closing about the approved benefit when available. Report no action as complete.'
-            : 'Use the catalogue as reference data. Answer in at most two short sentences. Use location only for a requested registered location; recommendation for a verified benefit that fits the problem; explanation for a matching feature or workflow; or clarification or unsupported when needed. Prefer the module summary ID for module overview questions. Set exploreAll only for an explicit request to explain all features of that module. Include the approved feature ID and a workflow ID only if it matches. Return null proposedStepIds for typed requests. Provide a short closing about the verified benefit when available. Never invent capabilities, instructions, or results.',
+            : 'Use the catalogue as reference data. Answer in at most two short sentences. Use location only for a requested registered location; recommendation for a verified benefit that fits the problem; explanation for a matching feature or workflow; or clarification or unsupported when needed. Prefer the module summary ID for module overview questions. Set exploreAll only for an explicit request to explain all features of that module. Include the approved feature ID and a workflow ID only if it matches. Return null proposedStepIds for typed requests. Provide a short closing about the verified benefit when available. Never invent capabilities, instructions, or results.'),
           input,
           ...outputContract,
         },
@@ -271,6 +297,7 @@ export function createNavigatorOpenAI(options = {}) {
           model: speechModel,
           voice,
           input: text,
+          ...(speechInstructions ? { instructions: speechInstructions } : {}),
           response_format: 'mp3',
         },
         20_000,

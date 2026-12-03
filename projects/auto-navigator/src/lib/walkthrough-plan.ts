@@ -32,7 +32,7 @@ export function planWalkthrough(
   const explanation =
     (!prematureResult && suggested) ||
     [
-      decision.intent === 'recommendation' ? 'I recommend ' + feature.name + '.' : '',
+      decision.intent === 'recommendation' ? 'You can try ' + feature.name + '.' : '',
       safeText(feature.description),
       safeText(feature.benefit),
     ]

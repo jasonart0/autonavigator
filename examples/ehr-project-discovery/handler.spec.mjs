@@ -23,9 +23,10 @@ test('EHR product discovery exposes help to signed-in users and checks rights fo
     if (url.pathname.endsWith('/introspect')) return Response.json({ active: true, user_id: 17 });
     assert.equal(url.searchParams.get('user_id'), '17');
     return Response.json([
-      { right_key: 'ai_assistant' },
+      ...(headers.Authorization.endsWith('no-ai') ? [] : [{ right_key: 'ai_assistant' }]),
       ...(headers.Authorization.endsWith('provider') ? [{ right_key: 'pat_phynotes' }] : []),
       ...(headers.Authorization.endsWith('registration') ? [{ right_key: 'patient_edit' }] : []),
+      ...(headers.Authorization.endsWith('scheduler') ? [{ right_key: 'scheduler_edit' }] : []),
     ]);
   };
   const provider = t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -84,4 +85,22 @@ test('EHR product discovery exposes help to signed-in users and checks rights fo
   assert.equal((await handle(request('speech', '', { text: tourSpeech }))).status, 401);
   assert.equal((await handle(request('speech', 'scribe', { text: tourSpeech }))).status, 200);
   assert.equal(provider.mock.calls.length, 8);
+  const appointment = findModuleDemo(moduleDemos, 'How do I book an appointment?');
+  const lab = findModuleDemo(moduleDemos, 'Walk me through finding a lab order');
+  assert.equal(appointment?.id, 'new-appointment');
+  assert.equal(lab?.id, 'find-lab-order');
+  const detailed = moduleDemos.filter((demo) => demo.steps?.length);
+  assert.deepEqual(new Set(detailed.map(({ tab }) => tab)), new Set(moduleDemos.map(({ tab }) => tab)));
+  assert.equal(new Set(moduleDemos.map(({ id }) => id)).size, moduleDemos.length);
+  const appointmentSpeech = moduleDemoLines(appointment).steps[0];
+  assert.equal((await handle(request('speech', 'scribe', { text: appointmentSpeech }))).status, 403);
+  assert.equal((await handle(request('speech', 'scheduler', { text: appointmentSpeech }))).status, 200);
+  const labSpeech = moduleDemoLines(lab).steps[1];
+  assert.equal((await handle(request('speech', 'scribe', { text: labSpeech }))).status, 200);
+  const scribe = findModuleDemo(moduleDemos, 'Show me how AI Scribe works');
+  assert.equal(scribe?.id, 'ai-scribe-demo');
+  assert.equal(scribe.preview, true);
+  const scribeSpeech = moduleDemoLines(scribe).steps[2];
+  assert.equal((await handle(request('speech', 'no-ai', { text: scribeSpeech }))).status, 403);
+  assert.equal((await handle(request('speech', 'scribe', { text: scribeSpeech }))).status, 200);
 });

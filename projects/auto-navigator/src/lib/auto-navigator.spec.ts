@@ -249,6 +249,80 @@ describe('Auto Navigator public integration', () => {
     expect(launcher.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('removes the launcher and closes an open request when the dialog input is disabled', async () => {
+    const { component, fixture } = await setup();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    component.open();
+    fixture.detectChanges();
+    expect(root.querySelector('dialog.anv-request')).not.toBeNull();
+    fixture.componentRef.setInput('dialog', false);
+    fixture.detectChanges();
+    expect(root.querySelector('.anv-launcher')).toBeNull();
+    expect(root.querySelector('dialog.anv-request')).toBeNull();
+    component.open();
+    expect(component.modal()).toBe(false);
+    fixture.componentRef.setInput('dialog', true);
+    fixture.detectChanges();
+    expect(root.querySelector('.anv-launcher')).not.toBeNull();
+  });
+
+  it('keeps text explanations while the voice input disables speech and voice call controls', async () => {
+    const { component, fixture, voice, explain } = await setup({
+      voiceCall: true,
+      brain: { explain: async () => ({ intent: 'explanation', featureId: 'scribe', explanation: 'Sample draft.' }) },
+    });
+    fixture.componentRef.setInput('voice', false);
+    component.open();
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(root.querySelector('.anv-mic-icon')).toBeNull();
+    expect(root.querySelector('.anv-request .anv-call-button')).toBeNull();
+    await explain('Explain AI Scribe', 'guide');
+    expect(voice).not.toHaveBeenCalled();
+    expect(component.narration()).toContain('Sample draft.');
+  });
+
+  it('shows dictation and voice call next to the question and controls each independently', async () => {
+    const { component, fixture } = await setup({ voiceCall: true });
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    component.open();
+    fixture.detectChanges();
+    const composer = root.querySelector('.anv-composer')!;
+    const microphone = () => composer.querySelector('button[aria-label="Microphone"]');
+    const call = () => composer.querySelector('button[aria-label="Start voice call"]');
+    expect(microphone()).not.toBeNull();
+    expect(call()).not.toBeNull();
+
+    fixture.componentRef.setInput('microphone', false);
+    fixture.detectChanges();
+    expect(microphone()).toBeNull();
+    expect(call()).not.toBeNull();
+
+    fixture.componentRef.setInput('microphone', true);
+    fixture.componentRef.setInput('voiceCall', false);
+    fixture.detectChanges();
+    expect(microphone()).not.toBeNull();
+    expect(call()).toBeNull();
+  });
+
+  it('removes the Record screen control when the recording input is turned off', async () => {
+    const { component, fixture } = await setup();
+    vi.stubGlobal('navigator', { mediaDevices: {
+      getDisplayMedia: vi.fn(),
+      setCaptureHandleConfig: vi.fn(),
+    } });
+    vi.stubGlobal('MediaRecorder', class {});
+    vi.stubGlobal('crypto', { randomUUID: () => 'test' });
+    component.session.set({ id: 'test', mode: 'demo', controller: new AbortController() });
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(root.querySelector('button[aria-label="Record screen"]')).not.toBeNull();
+    fixture.componentRef.setInput('recording', false);
+    fixture.detectChanges();
+    expect(root.querySelector('button[aria-label="Record screen"]')).toBeNull();
+    expect(root.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  });
+
   it('uses host form labels and excludes disabled features from typed requests', async () => {
     const { bridge, component, fixture } = await setup({
       display: {
@@ -354,7 +428,8 @@ describe('Auto Navigator public integration', () => {
       await vi.waitFor(() => expect(component.confirmation()).toBe('Save this lead?'));
       fixture.detectChanges();
       const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
-      expect(root.querySelector('.anv-cursor-tooltip')?.textContent?.trim()).toBe(component.narration());
+      expect(root.querySelector('.anv-step-copy > span')?.textContent?.trim()).toBe(component.narration());
+      expect(root.querySelector('.anv-step-number')?.textContent?.trim()).toBe('2');
       expect(root.querySelector('.anv-caption p')?.textContent?.trim()).toBe(component.narration());
       expect(bridge.execute).toHaveBeenCalledTimes(1);
       expect(bridge.execute).toHaveBeenNthCalledWith(

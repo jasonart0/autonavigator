@@ -20,6 +20,8 @@ export class SessionNarration {
     private readonly phase: WritableSignal<SessionPhase>,
     private readonly provider?: NavigatorVoiceProvider,
     private readonly language?: string,
+    private readonly connect?: (player: HTMLAudioElement) => (() => void) | undefined,
+    private readonly enabled: () => boolean = () => true,
   ) {}
 
   async say(
@@ -33,7 +35,7 @@ export class SessionNarration {
     if (provider && safeText(text)) {
       while (true) {
         const controller = await whenReady(() => {
-          if (this.muted()) return;
+          if (this.muted() || !this.enabled()) return;
           this.phase.set('thinking');
           return (this.playback = new AbortController());
         });
@@ -55,6 +57,7 @@ export class SessionNarration {
               this.audioReady.set(true);
               this.phase.set('waiting');
             },
+            this.connect,
           );
           await whenReady(() => this.phase.set('waiting'));
           return;

@@ -5,12 +5,14 @@ export function playAudio(
   signal: AbortSignal,
   speaking: () => void,
   blocked: (retry: () => void) => void,
+  connect?: (player: HTMLAudioElement) => (() => void) | undefined,
 ): Promise<void> {
   signal.throwIfAborted();
   if (!blob.type.startsWith('audio/') || !blob.size || blob.size > 16 * 1024 * 1024) {
     return Promise.reject(new Error('The host did not return playable audio.'));
   }
   const player = document.createElement('audio');
+  const disconnect = connect?.(player);
   const url = URL.createObjectURL(blob);
   player.src = url;
   return new Promise<void>((resolve, reject) => {
@@ -23,6 +25,7 @@ export function playAudio(
       player.onerror = null;
       player.pause();
       player.removeAttribute('src');
+      disconnect?.();
       URL.revokeObjectURL(url);
       if (error) reject(error);
       else resolve();

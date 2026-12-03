@@ -1,0 +1,36 @@
+diff --git a/src/app/header-main/header-main.component.html b/src/app/header-main/header-main.component.html
+--- a/src/app/header-main/header-main.component.html
++++ b/src/app/header-main/header-main.component.html
+@@ -271,3 +271,5 @@
+       }
+-      <li class="nav-item"><ehr-navigator /></li>
++      <li class="nav-item">
++        <ehr-navigator [recording]="true" [dialog]="true" [voice]="true" />
++      </li>
+       <li class="nav-item dropdown ms-1">
+diff --git a/src/app/nav-main/nav-main.component.html b/src/app/nav-main/nav-main.component.html
+--- a/src/app/nav-main/nav-main.component.html
++++ b/src/app/nav-main/nav-main.component.html
+@@ -24,4 +24,4 @@
+     <li [ngbNavItem]="'patient-tab-main'">
+-      <a ngbNavLink data-ehr-navigator="patient-tab">
++      <a ngbNavLink>
+         <i class="fas fa-hospital-user"></i> <span>Find/Open Patient</span>
+       </a>
+diff --git a/src/app/ehr-modules/patient/patient-search/patient-search.component.html b/src/app/ehr-modules/patient/patient-search/patient-search.component.html
+--- a/src/app/ehr-modules/patient/patient-search/patient-search.component.html
++++ b/src/app/ehr-modules/patient/patient-search/patient-search.component.html
+@@ -155,4 +155,4 @@
+       <button type="button" [disabled]="!this.lookupList.UserRights.patient_edit" class="btn btn-info btn-sm mx-2"
+-        (click)="OnCreatePatient()" data-ehr-navigator="create-patient">
++        (click)="OnCreatePatient()">
+         <i class="fas fa-user-plus me-1"></i> Create Patient
+       </button>
+diff --git a/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html b/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html
+--- a/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html
++++ b/src/app/ehr-modules/patient/patient-info/patient-info/patient-info.component.html
+@@ -35,4 +35,3 @@
+       <form [formGroup]="patInfoFormGroup" (keydown.enter)="$event.preventDefault()"
+-        [attr.data-ehr-navigator]="addEditOperation === 'add' && callingFrom === 'patient_search' ? 'new-patient' : null"
+         class="d-flex flex-column flex-grow-1">
+         @if (lstErrors!=undefined && lstErrors.length>0) {

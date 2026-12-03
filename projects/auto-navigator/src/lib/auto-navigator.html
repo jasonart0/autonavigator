@@ -15,11 +15,12 @@
 </ng-template>
 
 <ng-template #microphoneButton>
-  @if (hasMicrophone) {
+  @if (hasMicrophone()) {
     <button
       class="anv-toolbar-icon anv-mic-icon"
       type="button"
       [attr.aria-label]="microphone.state() === 'recording' ? 'Finish voice question' : 'Microphone'"
+      [attr.title]="microphone.state() === 'recording' ? 'Finish dictation' : 'Dictate a question'"
       [attr.aria-pressed]="microphone.state() === 'recording'"
       (click)="toggleMicrophone()"
     >
@@ -39,21 +40,21 @@
   }
 </ng-template>
 
-<button
-  class="anv-launcher"
-  [class.anv-launcher-behind-modal]="modal()"
-  [class.anv-launcher-hidden]="!!session() || voiceCall()"
-  type="button"
-  (click)="open()"
-  [disabled]="!available() || !!session() || voiceCall()"
-  [attr.aria-label]="launcherLabel"
-  aria-haspopup="dialog"
-  [attr.aria-expanded]="modal()"
->
-  <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
-</button>
+@if (dialogEnabled()) {
+  <button
+    class="anv-launcher"
+    type="button"
+    (click)="open()"
+    [disabled]="!available() || !!session() || voiceCall()"
+    [attr.aria-label]="launcherLabel"
+    aria-haspopup="dialog"
+    [attr.aria-expanded]="modal()"
+  >
+    <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
+  </button>
+}
 
-@if (modal()) {
+@if (dialogEnabled() && modal()) {
   <dialog
     #requestDialog
     class="anv-panel anv-request"
@@ -90,26 +91,42 @@
       >
         {{ customTextareaLabel || 'What can I help you with?' }}
       </label>
-      <textarea
-        id="anv-request"
-        #request
-        [value]="prompt()"
-        (input)="prompt.set(request.value)"
-        (keydown)="submitRequestShortcut($event)"
-        [placeholder]="placeholder"
-        maxlength="500"
-        rows="4"
-        autofocus
-      ></textarea>
+      <div class="anv-composer" [class.anv-composer-voice]="hasMicrophone() || canCall()">
+        <textarea
+          id="anv-request"
+          #request
+          [value]="prompt()"
+          (input)="prompt.set(request.value)"
+          (keydown)="submitRequestShortcut($event)"
+          [placeholder]="placeholder"
+          maxlength="500"
+          rows="4"
+          autofocus
+        ></textarea>
+        @if (hasMicrophone() || canCall()) {
+          <div class="anv-composer-controls">
+            <ng-container [ngTemplateOutlet]="microphoneButton" />
+            @if (canCall()) {
+              <button
+                type="button"
+                class="anv-toolbar-icon anv-call-button anv-voice-start"
+                aria-label="Start voice call"
+                title="Start voice call"
+                (click)="startVoiceCall()"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 10v4m4-7v10m4-13v16m4-12v8m4-6v4" />
+                </svg>
+              </button>
+            }
+          </div>
+        }
+      </div>
       @if (notice()) {
         <p class="anv-notice" role="status">{{ notice() }}</p>
       }
       <div class="anv-request-footer">
-        <ng-container [ngTemplateOutlet]="microphoneButton" />
         <ng-container [ngTemplateOutlet]="microphoneStatus" />
-        @if (canCall) {
-          <button type="button" class="anv-call-button" (click)="startVoiceCall()">Start voice call</button>
-        }
         <kbd title="Ctrl or Command + Enter">⌘ Enter</kbd>
         <button class="anv-primary anv-explain" type="submit" [disabled]="!canExplain()">
           <ng-container [ngTemplateOutlet]="sparkles" /> {{ submitLabel }}
@@ -210,6 +227,27 @@
   </section>
 }
 
+<ng-template #recordScreenButton>
+  <button
+    class="anv-toolbar-icon anv-record"
+    type="button"
+    [attr.aria-label]="recordButtonLabel()"
+    [attr.title]="recordButtonLabel()"
+    [attr.aria-pressed]="screenRecording.state() === 'recording'"
+    [disabled]="screenRecording.state() === 'requesting' ||
+      screenRecording.state() === 'stopping' || !!screenRecording.file()"
+    (click)="toggleScreenRecording()"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="14" rx="3" />
+      @if (screenRecording.state() === 'recording') {
+        <rect class="anv-record-dot" x="9" y="8" width="6" height="6" rx="1" />
+      } @else {
+        <circle class="anv-record-dot" cx="12" cy="11" r="3" />
+      }
+    </svg>
+  </button>
+</ng-template>
 @if (session()) {
   @if (controlled()) {
     <div class="anv-shield" aria-hidden="true"></div>
@@ -222,20 +260,35 @@
       [style.top.px]="target.y"
       [style.width.px]="target.width"
       [style.height.px]="target.height"
-    ></div>
+    >
+      <i></i><i></i><i></i><i></i>
+    </div>
     @if (controlled()) {
       <span
         class="anv-cursor"
         aria-hidden="true"
-        [style.left.px]="target.x + target.width / 2"
-        [style.top.px]="target.y + target.height / 2"
-        [style.--anv-cursor-x]="target.x + target.width / 2 + 'px'"
-        [class.anv-cursor-above]="target.tooltipAbove"
-      >➤
-        @if (narration(); as text) {
-          <span class="anv-cursor-tooltip">{{ text }}</span>
-        }
+        [style.left.px]="target.x + target.width - (target.width > 40 ? 22 : target.width / 2)"
+        [style.top.px]="target.y + target.height - (target.height > 32 ? 13 : target.height / 2)"
+      >
+        <svg viewBox="0 0 24 24"><path d="M4 2L5 20L10 15L14 22L17 20L13 13L21 12Z" /></svg>
       </span>
+    }
+    @if (narration(); as text) {
+      <aside
+        class="anv-step-callout"
+        aria-hidden="true"
+        [attr.data-side]="target.calloutSide"
+        [style.left.px]="target.calloutX"
+        [style.--anv-callout-y]="target.calloutY + 'px'"
+      >
+        @if (stepNumber(); as step) {
+          <span class="anv-step-number">{{ step }}</span>
+        }
+        <div class="anv-step-copy">
+          <strong>{{ stepNumber() ? (target.interactive ? 'Select this option' : 'Review this step') : 'Here is the control' }}</strong>
+          <span>{{ text }}</span>
+        </div>
+      </aside>
     }
   }
   <section class="anv-toolbar" aria-label="Navigator session controls">
@@ -257,25 +310,27 @@
       } @else {
         <ng-container [ngTemplateOutlet]="microphoneButton" />
       }
-      <button
-        class="anv-toolbar-icon"
-        type="button"
-        (click)="speaker()"
-        [disabled]="!hasVoice"
-        [attr.aria-pressed]="muted()"
-        [attr.aria-label]="
-          audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
-        "
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 9v6h4l4 4V5L8 9H4Z" />
-          @if (muted() || !hasVoice) {
-            <path d="m16 10 4 4m0-4-4 4" />
-          } @else {
-            <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
-          }
-        </svg>
-      </button>
+      @if (voiceEnabled()) {
+        <button
+          class="anv-toolbar-icon"
+          type="button"
+          (click)="speaker()"
+          [disabled]="!hasVoice()"
+          [attr.aria-pressed]="muted()"
+          [attr.aria-label]="
+            audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
+          "
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9v6h4l4 4V5L8 9H4Z" />
+            @if (muted() || !hasVoice()) {
+              <path d="m16 10 4 4m0-4-4 4" />
+            } @else {
+              <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
+            }
+          </svg>
+        </button>
+      }
       <button
         class="anv-toolbar-icon"
         type="button"
@@ -290,16 +345,19 @@
           }
         </svg>
       </button>
+      @if (recordingEnabled() && screenRecording.supported) {
+        <ng-container [ngTemplateOutlet]="recordScreenButton" />
+      }
       <button class="anv-toolbar-icon anv-stop" type="button"
         [attr.aria-label]="voiceCall() ? 'End call' : 'Stop'"
-        (click)="voiceCall() ? endVoiceCall() : stop()">
+        (click)="stopFromToolbar()">
         <span aria-hidden="true"></span>
       </button>
     </div>
   </section>
   @if (narration() || voiceNotice() || followUp()) {
     <section class="anv-caption" aria-label="Navigator explanation">
-      @if (hasVoice) {
+      @if (hasVoice()) {
         <small>AI-generated voice</small>
       }
       @if (narration()) {
@@ -320,11 +378,31 @@
           />
           <button type="submit" [disabled]="!canExplain()">Ask</button>
         </form>
-      } @else {
+      } @else if (dialogEnabled()) {
         <button type="button" (click)="askFollowUp()">Ask a follow-up</button>
       }
     </section>
   }
+}
+
+@if (recordingEnabled() && (screenRecording.file() || screenRecording.notice() || (!session() && screenRecording.state() !== 'idle'))) {
+  <section class="anv-toolbar anv-recording-panel"
+    [class.anv-recording-below]="session() || voiceCall()"
+    aria-label="Screen recording">
+    @if (screenRecording.file(); as file) {
+      <span role="status">Recording ready</span>
+      <a class="anv-call-button" [href]="file.url" [attr.download]="file.name">Save video</a>
+      <button class="anv-call-button" type="button" (click)="screenRecording.dismiss()">Dismiss</button>
+    } @else if (screenRecording.notice()) {
+      <span role="status">{{ screenRecording.notice() }}</span>
+      <button class="anv-call-button" type="button" (click)="screenRecording.dismiss()">Dismiss</button>
+    } @else {
+      <span role="status">{{ screenRecording.state() === 'recording' ? 'Screen recording' : recordButtonLabel() }}</span>
+      @if (screenRecording.state() === 'recording') {
+        <ng-container [ngTemplateOutlet]="recordScreenButton" />
+      }
+    }
+  </section>
 }
 
 @if (confirmation()) {
@@ -339,7 +417,7 @@
     </div>
   </section>
 }
-@if (feedback()) {
+@if (dialogEnabled() && feedback()) {
   <section class="anv-panel anv-feedback" role="dialog" aria-label="Explanation feedback">
     <h2>Was this explanation helpful?</h2>
     @if (presentationRecap()) {

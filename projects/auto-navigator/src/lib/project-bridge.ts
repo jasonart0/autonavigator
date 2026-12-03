@@ -6,6 +6,7 @@ export interface NavigatorProjectBridgeOptions {
   endpoint?: string;
   isAuthenticated(): boolean;
   onAccessChanged?: NavigatorHostBridge['onAccessChanged'];
+  headers?(): HeadersInit;
   /** An authenticated transport override for hosts such as bearer-token applications. */
   loadKnowledge?(signal: AbortSignal): Promise<unknown>;
 }
@@ -28,7 +29,7 @@ export function createNavigatorProjectBridge(
       if (!options.isAuthenticated()) throw new Error('Navigator requires an authenticated session.');
       const knowledge = options.loadKnowledge
         ? await options.loadKnowledge(signal)
-        : await getKnowledge(path, signal);
+        : await getKnowledge(path, signal, options.headers?.());
       signal.throwIfAborted();
       if (!options.isAuthenticated()) throw new Error('Navigator requires an authenticated session.');
       return readKnowledge(knowledge);
@@ -39,12 +40,13 @@ export function createNavigatorProjectBridge(
   };
 }
 
-async function getKnowledge(path: string, signal: AbortSignal): Promise<unknown> {
+async function getKnowledge(path: string, signal: AbortSignal, headers?: HeadersInit): Promise<unknown> {
   const response = await fetch(`${path}/knowledge`, {
     method: 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
+    ...(headers ? { headers } : {}),
     signal,
   });
   if (!response.ok) throw new Error('Navigator project knowledge is unavailable.');

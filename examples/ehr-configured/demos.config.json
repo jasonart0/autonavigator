@@ -1,0 +1,1031 @@
+[
+  {
+    "id": "ehr-add-patient",
+    "workflowId": "ehr-open-patient-form",
+    "name": "Add Patient",
+    "aliases": ["add patient","add a patient","create patient","create a patient","new patient","register a patient","patient add karo","add patient karo","naya patient add karo"],
+    "permission": "patient_edit",
+    "description": "You can open a blank New Patient form from Find/Open Patient.",
+    "result": "The New Patient form is open.",
+    "deniedMessage": "Create Patient is in Find/Open Patient. The New Patient form collects name, date of birth, and gender. Your EHR role needs patient-edit permission to open the form.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},"panel":"patient-main"},
+    "steps": [
+      {
+        "id": "open-patient-tab",
+        "label": "Find/Open Patient",
+        "instruction": "You can start patient registration from the Find/Open Patient tab.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "open-new-patient",
+        "label": "Create Patient",
+        "instruction": "You should select Create Patient to open the blank registration form.",
+        "target": {"selector":"patient-search button:not(:disabled)","scope":"workspace","text":"Create Patient"},
+        "opens": {"selector":":scope > .dashboard > patient-info .patient-tab-content","scope":"workspace","contains":{"selector":".dashboard-title .title > span","text":"New Patient"}}
+      },
+      {
+        "id": "explain-patient-form",
+        "label": "New Patient form",
+        "instruction": "On the New Patient form, enter the patient’s first and last name, date of birth, and gender. Review the other fields and any required information before using Save.",
+        "target": {"selector":":scope > .dashboard > patient-info .patient-tab-content","scope":"workspace","contains":{"selector":".dashboard-title .title > span","text":"New Patient"}}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-home",
+    "workflowId": "ehr-tour-home",
+    "name": "Dashboard",
+    "description": "You can use the Home tab to access this workspace.",
+    "aliases": ["home","dashboard"],
+    "result": "The Home tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Home"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Home"}},"panel":"dashboard-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Home",
+        "instruction": "You can select Home in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Home"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Dashboard workspace",
+        "instruction": "Use the dashboard to review the practice overview before opening a work area.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-scheduler",
+    "workflowId": "ehr-tour-scheduler",
+    "name": "Scheduler",
+    "description": "You can use the Scheduler tab to access this workspace.",
+    "aliases": ["scheduler","appointment calendar","scheduling"],
+    "result": "The Scheduler tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Scheduler"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Scheduler"}},"panel":"scheduler-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Scheduler",
+        "instruction": "You can select Scheduler in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Scheduler"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Scheduler workspace",
+        "instruction": "Use the calendar and its schedule controls to view appointments for the selected date and provider.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-patient-search",
+    "workflowId": "ehr-tour-patient-search",
+    "name": "Patient Search",
+    "description": "You can use the Find/Open Patient tab to access this workspace.",
+    "aliases": ["find open patient","find patient","patient search","search patient","patients"],
+    "result": "The Find/Open Patient tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},"panel":"patient-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Find/Open Patient",
+        "instruction": "You can select Find/Open Patient in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Patient Search workspace",
+        "instruction": "Use Find Patient to enter search criteria and review matching results. Open a matching patient only after you verify the record.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-messages",
+    "workflowId": "ehr-tour-messages",
+    "name": "Internal Messages",
+    "description": "You can use the Internal Messages tab to access this workspace.",
+    "aliases": ["internal messages","messages","message center"],
+    "result": "The Internal Messages tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Internal Messages"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Internal Messages"}},"panel":"messages-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Internal Messages",
+        "instruction": "You can select Internal Messages in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Internal Messages"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Internal Messages workspace",
+        "instruction": "Use this area to review internal messages and switch between the folders available to your account.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-labs",
+    "workflowId": "ehr-tour-labs",
+    "name": "Lab Order Search",
+    "description": "You can use the Lab Order Search tab to access this workspace.",
+    "aliases": ["lab order search","lab orders","labs"],
+    "result": "The Lab Order Search tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Lab Order Search"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Lab Order Search"}},"panel":"labs-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Lab Order Search",
+        "instruction": "You can select Lab Order Search in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Lab Order Search"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Lab Order Search workspace",
+        "instruction": "Use Lab Order Search to enter search criteria and review the orders returned by the search.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-letters",
+    "workflowId": "ehr-tour-letters",
+    "name": "Patient Letters",
+    "description": "You can use the Patient Letters tab to access this workspace.",
+    "aliases": ["patient letters","letters"],
+    "result": "The Patient Letters tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Patient Letters"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Patient Letters"}},"panel":"letters-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Patient Letters",
+        "instruction": "You can select Patient Letters in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Patient Letters"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Patient Letters workspace",
+        "instruction": "Use Patient Letters to review letters and find the letter tools available to your role.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-reports",
+    "workflowId": "ehr-tour-reports",
+    "name": "Reports",
+    "description": "You can use the Reports tab to access this workspace.",
+    "aliases": ["reports","reporting"],
+    "result": "The Reports tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Reports"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Reports"}},"panel":"reports-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Reports",
+        "instruction": "You can select Reports in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Reports"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Reports workspace",
+        "instruction": "Choose a report from this area and review its filters before running it.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-admin",
+    "workflowId": "ehr-tour-admin",
+    "name": "Admin Settings",
+    "description": "You can use the Admin Setting tab to access this workspace.",
+    "aliases": ["admin setting","admin settings","administration","settings"],
+    "result": "The Admin Setting tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Admin Setting"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Admin Setting"}},"panel":"setting-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Admin Setting",
+        "instruction": "You can select Admin Setting in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Admin Setting"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Admin Settings workspace",
+        "instruction": "Use Admin Settings to browse the practice setup sections available to your role.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-user-admin",
+    "workflowId": "ehr-tour-user-admin",
+    "name": "User Administration",
+    "description": "You can use the User Admin tab to access this workspace.",
+    "aliases": ["user admin","user administration"],
+    "result": "The User Admin tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"User Admin"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"User Admin"}},"panel":"users-admin-settings"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "User Admin",
+        "instruction": "You can select User Admin in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"User Admin"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "User Administration workspace",
+        "instruction": "Use User Admin to find the user-management sections available to your role.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-fax",
+    "workflowId": "ehr-tour-fax",
+    "name": "Fax",
+    "description": "You can use the Fax Send/Receive tab to access this workspace.",
+    "aliases": ["fax","fax send receive","fax send and receive"],
+    "result": "The Fax Send/Receive tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Fax Send/Receive"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Fax Send/Receive"}},"panel":"fax-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Fax Send/Receive",
+        "instruction": "You can select Fax Send/Receive in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Fax Send/Receive"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Fax workspace",
+        "instruction": "Use this area to review incoming and outgoing fax queues.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-billing",
+    "workflowId": "ehr-tour-billing",
+    "name": "Billing",
+    "description": "You can use the Billing tab to access this workspace.",
+    "aliases": ["billing"],
+    "result": "The Billing tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Billing"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Billing"}},"panel":"billing-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Billing",
+        "instruction": "You can select Billing in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Billing"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Billing workspace",
+        "instruction": "Use the Billing workspace to find the billing sections available to your account.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-televisit",
+    "workflowId": "ehr-tour-televisit",
+    "name": "Televisit",
+    "description": "You can use the Televisit tab to access this workspace.",
+    "aliases": ["televisit","telehealth","call manager"],
+    "result": "The Televisit tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Televisit"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Televisit"}},"panel":"call-manager"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Televisit",
+        "instruction": "You can select Televisit in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Televisit"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Televisit workspace",
+        "instruction": "Use Televisit to review the waiting room and call controls. Opening this tab does not start a call.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-pcc",
+    "workflowId": "ehr-tour-pcc",
+    "name": "PointClickCare",
+    "description": "You can use the PointClickCare tab to access this workspace.",
+    "aliases": ["pointclickcare","point click care","pcc"],
+    "result": "The PointClickCare tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"PointClickCare"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"PointClickCare"}},"panel":"pcc-integration"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "PointClickCare",
+        "instruction": "You can select PointClickCare in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"PointClickCare"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "PointClickCare workspace",
+        "instruction": "Use this workspace to find the PointClickCare integration tools enabled for your practice.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-care",
+    "workflowId": "ehr-tour-care",
+    "name": "Care Management",
+    "description": "You can use the Care Mgmt tab to access this workspace.",
+    "aliases": ["care mgmt","care management"],
+    "result": "The Care Mgmt tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Care Mgmt"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Care Mgmt"}},"panel":"care-mgmt-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Care Mgmt",
+        "instruction": "You can select Care Mgmt in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Care Mgmt"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Care Management workspace",
+        "instruction": "Use this workspace to browse the care management tools available to your practice.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-tickets",
+    "workflowId": "ehr-tour-tickets",
+    "name": "Support Tickets",
+    "description": "You can use the Support Tickets tab to access this workspace.",
+    "aliases": ["support tickets","support ticket"],
+    "result": "The Support Tickets tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Support Tickets"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Support Tickets"}},"panel":"support-tickets-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Support Tickets",
+        "instruction": "You can select Support Tickets in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Support Tickets"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Support Tickets workspace",
+        "instruction": "Use Support Tickets to review support requests and their status.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-log",
+    "workflowId": "ehr-tour-log",
+    "name": "Log",
+    "description": "You can use the Log tab to access this workspace.",
+    "aliases": ["log","activity log"],
+    "result": "The Log tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Log"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Log"}},"panel":"log-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Log",
+        "instruction": "You can select Log in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Log"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Log workspace",
+        "instruction": "Use the Log workspace to review the log views available to your account.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-help",
+    "workflowId": "ehr-tour-help",
+    "name": "Help",
+    "description": "You can use the Help tab to access this workspace.",
+    "aliases": ["help","help bot"],
+    "result": "The Help tab is open.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Help"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Help"}},"panel":"app-bot"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Help",
+        "instruction": "You can select Help in the main navigation to open this workspace.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Help"}},
+        "opens": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "explain",
+        "label": "Help workspace",
+        "instruction": "Use the Help area to find the assistance tools enabled for your practice.",
+        "target": {"selector":":scope","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-dashboard-widgets",
+    "workflowId": "ehr-tour-dashboard-widgets",
+    "name": "Review dashboard widgets",
+    "description": "This walkthrough shows where to review practice summary cards.",
+    "aliases": ["review dashboard widgets","dashboard widgets"],
+    "result": "The Review dashboard widgets walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Home"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Home"}},"panel":"dashboard-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Home",
+        "instruction": "You can open the Home tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Home"}},
+        "opens": {"selector":".dashboardCards","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Dashboard cards",
+        "instruction": "Review the dashboard cards for the work queues and counts available to your account.",
+        "target": {"selector":".dashboardCards","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-new-appointment",
+    "workflowId": "ehr-tour-new-appointment",
+    "name": "New Appointment",
+    "description": "This walkthrough opens a blank appointment for an available time and shows the booking details.",
+    "aliases": ["new appointment","add appointment","add an appointment","create appointment","create an appointment","book appointment","book an appointment","schedule appointment","schedule an appointment"],
+    "result": "The New Appointment walkthrough is complete.",
+    "permission": "scheduler_edit",
+    "dialog": {"selector":"ngb-modal-window appointment-popup","contains":{"selector":".mx-modal-title","text":"New Appointment"}},
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Scheduler"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Scheduler"}},"panel":"scheduler-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Scheduler",
+        "instruction": "You can open the Scheduler tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Scheduler"}},
+        "opens": {"selector":"button.scheduler-time-btn:not(:disabled):not(.scheduler-time-btn-disabled):not(.scheduler-time-btn-higlighted)","scope":"workspace","first":true}
+      },
+      {
+        "id": "detail-0",
+        "label": "Available time slot",
+        "instruction": "An enabled time opens the appointment form for the selected date and provider.",
+        "target": {"selector":"button.scheduler-time-btn:not(:disabled):not(.scheduler-time-btn-disabled):not(.scheduler-time-btn-higlighted)","scope":"workspace","first":true},
+        "opens": {"selector":".ap-content","scope":"dialog"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Appointment details",
+        "instruction": "Choose the patient and review the location, provider, date, time, and visit reason. The demo leaves the form for you to review.",
+        "target": {"selector":".ap-content","scope":"dialog"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-find-patient",
+    "workflowId": "ehr-tour-find-patient",
+    "name": "Find a Patient",
+    "description": "This walkthrough shows the search box for finding a patient.",
+    "aliases": ["find a patient","look up a patient","search for a patient","find patient by name","patient lookup"],
+    "result": "The Find a Patient walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},"panel":"patient-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Find/Open Patient",
+        "instruction": "You can open the Find/Open Patient tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Find/Open Patient"}},
+        "opens": {"selector":"#ctrlPatientSearch","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Patient search field",
+        "instruction": "Enter the search criteria here. Verify the result before opening a patient record.",
+        "target": {"selector":"#ctrlPatientSearch","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-message-inbox",
+    "workflowId": "ehr-tour-message-inbox",
+    "name": "Review the Message Inbox",
+    "description": "This walkthrough shows the Inbox and the Drafts and Sent folders.",
+    "aliases": ["review the message inbox","check inbox","message inbox","review inbox"],
+    "result": "The Review the Message Inbox walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Internal Messages"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Internal Messages"}},"panel":"messages-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Internal Messages",
+        "instruction": "You can open the Internal Messages tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Internal Messages"}},
+        "opens": {"selector":"a.msg-rail-item[title=\"Inbox\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Inbox",
+        "instruction": "Select Inbox when you want to review incoming internal messages.",
+        "target": {"selector":"a.msg-rail-item[title=\"Inbox\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Drafts",
+        "instruction": "Drafts is where you can return to unfinished messages.",
+        "target": {"selector":"a.msg-rail-item[title=\"Drafts\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-2",
+        "label": "Sent",
+        "instruction": "Use Sent to review messages you have already sent.",
+        "target": {"selector":"a.msg-rail-item[title=\"Sent\"]","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-find-lab-order",
+    "workflowId": "ehr-tour-find-lab-order",
+    "name": "Find Lab Order",
+    "description": "This walkthrough opens the order search filters and shows how to narrow a search.",
+    "aliases": ["find lab order","find a lab order","finding a lab order","search for a lab order","look up lab order","filter lab orders"],
+    "result": "The Find Lab Order walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Lab Order Search"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Lab Order Search"}},"panel":"labs-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Lab Order Search",
+        "instruction": "You can open the Lab Order Search tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Lab Order Search"}},
+        "opens": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Order Search"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Order Search",
+        "instruction": "Select Order Search to work with lab orders.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Order Search"},
+        "opens": {"selector":"patient-lab-order-search #drptestcategory","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Test Category",
+        "instruction": "Use Test Category to narrow the search to a type of test.",
+        "target": {"selector":"patient-lab-order-search #drptestcategory","scope":"workspace"}
+      },
+      {
+        "id": "detail-2",
+        "label": "Status",
+        "instruction": "Choose a status to filter orders by where they are in the workflow.",
+        "target": {"selector":"patient-lab-order-search #drpStatus","scope":"workspace"}
+      },
+      {
+        "id": "detail-3",
+        "label": "Order Date",
+        "instruction": "Set an Order Date range before running your search.",
+        "target": {"selector":"patient-lab-order-search input[name=\"txtDateFrom\"]","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-find-patient-letter",
+    "workflowId": "ehr-tour-find-patient-letter",
+    "name": "Find a Patient Letter",
+    "description": "This walkthrough shows the filters for locating an existing patient letter.",
+    "aliases": ["find a patient letter","find patient letter","filter patient letters"],
+    "result": "The Find a Patient Letter walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Patient Letters"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Patient Letters"}},"panel":"letters-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Patient Letters",
+        "instruction": "You can open the Patient Letters tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Patient Letters"}},
+        "opens": {"selector":"#mainPatientSearch","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Patient search",
+        "instruction": "Use the patient search field to narrow the list to the right patient.",
+        "target": {"selector":"#mainPatientSearch","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "From date",
+        "instruction": "Use the date range to narrow the results before selecting a letter.",
+        "target": {"selector":"input[name=\"mainFromDate\"]","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-appointment-report",
+    "workflowId": "ehr-tour-appointment-report",
+    "name": "Appointment Report",
+    "description": "This walkthrough opens the Appointment Report workspace so you can review its filters.",
+    "aliases": ["appointment report","run appointment report","view appointment report"],
+    "result": "The Appointment Report walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Reports"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Reports"}},"panel":"reports-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Reports",
+        "instruction": "You can open the Reports tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Reports"}},
+        "opens": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Appointment Report"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Appointment Report",
+        "instruction": "Select Appointment Report in the report list.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Appointment Report"},
+        "opens": {"selector":"rpt-appointments","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Appointment Report workspace",
+        "instruction": "Review the report filters and choose the dates and options you need before running it.",
+        "target": {"selector":"rpt-appointments","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-practice-setup",
+    "workflowId": "ehr-tour-practice-setup",
+    "name": "Find Practice Setup",
+    "description": "This walkthrough shows where to find practice configuration.",
+    "aliases": ["find practice setup","practice setup","practice settings setup","open practice setup"],
+    "result": "The Find Practice Setup walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Admin Setting"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Admin Setting"}},"panel":"setting-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Admin Setting",
+        "instruction": "You can open the Admin Setting tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Admin Setting"}},
+        "opens": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Setup"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Setup",
+        "instruction": "Select Setup to see the practice configuration sections.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Setup"}
+      },
+      {
+        "id": "detail-1",
+        "label": "User Settings",
+        "instruction": "User Settings is the adjacent tab for user-level configuration.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"User Settings"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-user-admin-sections",
+    "workflowId": "ehr-tour-user-admin-sections",
+    "name": "Find User Administration Sections",
+    "description": "This walkthrough shows where assigned User Admin sections are listed.",
+    "aliases": ["find user administration sections","find user admin sections","browse user admin sections"],
+    "result": "The Find User Administration Sections walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"User Admin"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"User Admin"}},"panel":"users-admin-settings"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "User Admin",
+        "instruction": "You can open the User Admin tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"User Admin"}},
+        "opens": {"selector":".reports-sidebar-menu","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Assigned sections",
+        "instruction": "Pick the administration section assigned to your role from this list.",
+        "target": {"selector":".reports-sidebar-menu","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-received-faxes",
+    "workflowId": "ehr-tour-received-faxes",
+    "name": "Review Received Faxes",
+    "description": "This walkthrough opens the received fax queue.",
+    "aliases": ["review received faxes","received faxes","fax inbox","find incoming faxes"],
+    "result": "The Review Received Faxes walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Fax Send/Receive"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Fax Send/Receive"}},"panel":"fax-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Fax Send/Receive",
+        "instruction": "You can open the Fax Send/Receive tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Fax Send/Receive"}},
+        "opens": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Received Faxes"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Received Faxes",
+        "instruction": "Select Received Faxes to see the incoming queue.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Received Faxes"},
+        "opens": {"selector":"fax-received","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Received fax queue",
+        "instruction": "Review the incoming queue here before opening any fax.",
+        "target": {"selector":"fax-received","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-claim-status",
+    "workflowId": "ehr-tour-claim-status",
+    "name": "Find Claim Status",
+    "description": "This walkthrough shows where claim status can be reviewed in Billing.",
+    "aliases": ["find claim status","claim status","check claim status"],
+    "result": "The Find Claim Status walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Billing"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Billing"}},"panel":"billing-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Billing",
+        "instruction": "You can open the Billing tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Billing"}},
+        "opens": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Claim Status"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Claim Status",
+        "instruction": "Use Claim Status to find the status of claims.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Claim Status"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Claims",
+        "instruction": "Use the Claims tab to return to the claims workspace.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Claims"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-televisit-room",
+    "workflowId": "ehr-tour-televisit-room",
+    "name": "Find the Televisit Waiting Room",
+    "description": "This walkthrough shows where the Televisit waiting room opens.",
+    "aliases": ["find the televisit waiting room","find televisit waiting room","televisit waiting room","show waiting room"],
+    "result": "The Find the Televisit Waiting Room walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Televisit"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Televisit"}},"panel":"call-manager"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Televisit",
+        "instruction": "You can open the Televisit tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Televisit"}},
+        "opens": {"selector":".iframe-container","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Televisit workspace",
+        "instruction": "The embedded workspace contains the waiting room. Review it here before choosing any call action.",
+        "target": {"selector":".iframe-container","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-pcc-facility",
+    "workflowId": "ehr-tour-pcc-facility",
+    "name": "Select a PointClickCare Facility",
+    "description": "This walkthrough shows how to narrow the PointClickCare patient list.",
+    "aliases": ["select a pointclickcare facility","pointclickcare facility","filter pointclickcare patients"],
+    "result": "The Select a PointClickCare Facility walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"PointClickCare"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"PointClickCare"}},"panel":"pcc-integration"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "PointClickCare",
+        "instruction": "You can open the PointClickCare tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"PointClickCare"}},
+        "opens": {"selector":"select.pcc-int-facility-select","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Facility selector",
+        "instruction": "Select the facility you want to review.",
+        "target": {"selector":"select.pcc-int-facility-select","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Search field",
+        "instruction": "Use the search field to narrow the visible list.",
+        "target": {"selector":"input.pcc-int-search-input","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-care-date-filter",
+    "workflowId": "ehr-tour-care-date-filter",
+    "name": "Filter Care Management Requests",
+    "description": "This walkthrough shows how to narrow care management requests by submission date.",
+    "aliases": ["filter care management requests","find care management requests","care management date filter"],
+    "result": "The Filter Care Management Requests walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Care Mgmt"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Care Mgmt"}},"panel":"care-mgmt-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Care Mgmt",
+        "instruction": "You can open the Care Mgmt tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Care Mgmt"}},
+        "opens": {"selector":"input[aria-label=\"Submitted from\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Submitted from",
+        "instruction": "Choose the beginning of the submission date range.",
+        "target": {"selector":"input[aria-label=\"Submitted from\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Submitted to",
+        "instruction": "Choose the end of the range to narrow the list.",
+        "target": {"selector":"input[aria-label=\"Submitted to\"]","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-find-support-request",
+    "workflowId": "ehr-tour-find-support-request",
+    "name": "Find a Support Request",
+    "description": "This walkthrough shows how to find an existing support request.",
+    "aliases": ["find a support request","find support request","search support tickets","filter support tickets"],
+    "result": "The Find a Support Request walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Support Tickets"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Support Tickets"}},"panel":"support-tickets-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Support Tickets",
+        "instruction": "You can open the Support Tickets tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Support Tickets"}},
+        "opens": {"selector":"input[placeholder=\"Search requests\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Search requests",
+        "instruction": "Enter a search term to narrow the list of requests.",
+        "target": {"selector":"input[placeholder=\"Search requests\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Status",
+        "instruction": "Choose a status to filter the list further.",
+        "target": {"selector":"select[aria-label=\"Status\"]","scope":"workspace"}
+      },
+      {
+        "id": "detail-2",
+        "label": "Request type",
+        "instruction": "Use Request type to narrow the list to the kind of request you want.",
+        "target": {"selector":"select[aria-label=\"Request type\"]","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-find-login-log",
+    "workflowId": "ehr-tour-find-login-log",
+    "name": "Find the Login Log",
+    "description": "This walkthrough shows where login activity is listed for authorized users.",
+    "aliases": ["find the login log","find login log","login log","view login log"],
+    "result": "The Find the Login Log walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Log"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Log"}},"panel":"log-main"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Log",
+        "instruction": "You can open the Log tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Log"}},
+        "opens": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Login Log"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Login Log",
+        "instruction": "Use Login Log to find sign-in activity.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Login Log"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Audit Log",
+        "instruction": "Audit Log is the separate tab for audit activity.",
+        "target": {"selector":"a[role=\"tab\"]:not([aria-disabled=\"true\"])","scope":"workspace","text":"Audit Log"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-help-question",
+    "workflowId": "ehr-tour-help-question",
+    "name": "Ask a Help Question",
+    "description": "This walkthrough shows where to enter an EHR product question in Help.",
+    "aliases": ["ask a help question","ask help a question","use help chat"],
+    "result": "The Ask a Help Question walkthrough is complete.",
+    "availableWhen": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Help"}},
+    "workspace": {"tab":{"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Help"}},"panel":"app-bot"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Help",
+        "instruction": "You can open the Help tab from the main navigation.",
+        "target": {"selector":"nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])","contains":{"selector":":scope > span:last-child","text":"Help"}},
+        "opens": {"selector":"#chat-input","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Help question field",
+        "instruction": "Type a product question here and review it before you send it.",
+        "target": {"selector":"#chat-input","scope":"workspace"}
+      }
+    ]
+  },
+  {
+    "id": "ehr-module-ai-scribe-demo",
+    "workflowId": "ehr-tour-ai-scribe-demo",
+    "name": "AI Scribe",
+    "description": "AI Scribe turns a visit transcript into a draft note for clinician review. This walkthrough shows where the visit input goes, how to review the transcript, and what to check in the generated draft.",
+    "aliases": ["ai scribe","ai scribe demo","clinical scribe","scribe","use ai scribe","generate a note with ai scribe"],
+    "result": "The AI Scribe walkthrough is complete.",
+    "permission": "ai_assistant",
+    "preview": {"id":"ai-scribe-demo","panel":"[data-ehr-scribe-preview]"},
+    "steps": [
+      {
+        "id": "open",
+        "label": "Practice preview",
+        "instruction": "This is a practice preview. It uses sample text and does not open a patient chart.",
+        "target": {"selector":":scope","scope":"workspace"}
+      },
+      {
+        "id": "detail-0",
+        "label": "Visit input",
+        "instruction": "The live workflow begins with Transcribe after the required consent. Here, we use a fictional conversation, so there is no microphone recording or patient chart.",
+        "target": {"selector":"[data-ehr-scribe-input]","scope":"workspace"}
+      },
+      {
+        "id": "detail-1",
+        "label": "Sample transcript",
+        "instruction": "Review the transcript before generating the note. Check that each speaker is identified correctly and that the text reflects what was actually said.",
+        "target": {"selector":"[data-ehr-scribe-transcript]","scope":"workspace"}
+      },
+      {
+        "id": "detail-2",
+        "label": "Show sample draft",
+        "instruction": "In a live visit, Generate Note uses the reviewed transcript and any instructions you provided. You can review a prepared sample draft to see the result.",
+        "target": {"selector":"[data-ehr-scribe-show-draft]","scope":"workspace"},
+        "opens": {"selector":"[data-ehr-scribe-draft]","scope":"workspace"}
+      },
+      {
+        "id": "detail-3",
+        "label": "Draft review",
+        "instruction": "Compare each part of the draft with the transcript and correct any omissions or errors. A draft is ready for the chart only after the clinician reviews it.",
+        "target": {"selector":"[data-ehr-scribe-draft]","scope":"workspace"}
+      }
+    ]
+  }
+]

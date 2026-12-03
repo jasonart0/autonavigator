@@ -1,15 +1,77 @@
 # Host integration
 
+## Three config integration
+
+Use the configured adapter when the host can identify demo controls with stable selectors.
+It generates the feature catalogue, read-only workflows, and action verification from three
+lists. An explainer contains approved product copy. A demo contains approved controls and
+ordered steps. A combo references a demo and, optionally, an explainer, with its own intro
+and outro. Definitions referenced by a combo are reusable without appearing twice in the
+launcher.
+
+For an app with the authenticated Navigator routes already mounted, use one wrapper and
+pass the three lists to `createConfiguredNavigator`.
+
+```ts
+const navigatorProvider = provideAutoNavigator(() => createConfiguredNavigator({
+  document: inject(DOCUMENT),
+  applicationName: 'Your App',
+  demos,
+  explainers,
+  combos,
+  isAuthenticated: () => session.isSignedIn(),
+  hasPermission: (permission) => session.hasPermission(permission),
+}));
+```
+
+Resolve the host session inside the provider factory. For bearer-token apps, pass a
+`headers()` callback that supplies the current credentials only to the same-origin
+Navigator routes. Use your server permissions and `createConfiguredNarration(catalogue,
+applicationName)` to check authored speech against the same three lists. The backend
+still owns authentication and its private `AUTO_NAVIGATOR_OPENAI_API_KEY`. Leave source
+discovery enabled for general product help or pass `discover: false` for a config-only
+catalogue.
+
+A demo step with `target` highlights and explains a control. Adding `opens` lets Navigator
+activate an approved read-only control and wait for its destination. Supply exact selectors
+that uniquely identify the control, and reuse a stable ID or label already present in the
+app. If the UI does not have one, add a stable marker to that control. Use the custom
+authorized bridge below for workflows involving saves, submissions, recording, or other
+write actions.
+
+The [configured EHR example](../examples/ehr-configured) shows all three lists and the
+wrapper. Its `local.mjs` starts the packaged EHR runner. Keep the key in a private
+`.local/navigator.env` file or point `AUTO_NAVIGATOR_ENV_FILE` at an existing private file.
+
+Recording, the launcher dialog, and voice default to enabled. Turn off any of them where
+you mount the wrapper. The same inputs are available on `<auto-navigator />`.
+
+```html
+<ehr-navigator
+  [recording]="true" [dialog]="true" [voice]="true"
+  [microphone]="true" [voiceCall]="true"
+/>
+```
+
+`recording` controls screen capture and the video download UI. Turning it off ends and
+discards any unsaved capture. `dialog` controls the launcher, question dialog, and
+follow-up UI. `voice` controls narration, voice input, and voice calls. Text narration
+and configured workflows remain available when voice is off. With voice on, `microphone`
+controls the dictation button and `voiceCall` controls the waveform button independently.
+Dictation puts the transcript in the question box for review. The waveform starts a
+hands-free conversation. Both inputs default to true and require authorized host
+transcription. The voice call also needs the host voice provider.
+
 ## Install and mount
 
 Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.5.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.7.2.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.6.5-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.7.2-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -73,6 +135,18 @@ to use the default accessible label with the compact layout.
 In `features`, use the feature IDs returned by the host bridge. When the map is supplied, only
 features explicitly set to `true` can be browsed, matched, or run. Omit the map to use all features
 the current user is allowed to access. Host permissions still apply to every enabled feature.
+
+## Record a walkthrough
+
+In a desktop Chrome or Edge browser that supports Capture Handle, select **Record screen**
+beside Pause and Stop and confirm the current app tab in the browser permission prompt.
+Navigator rejects other tabs, windows, and screens before recording. The browser controls
+the prompt and may still display other sources. The recording stops at the end of the
+explanation or walkthrough, or earlier if the user stops sharing. Select **Save video**
+to download the video locally. Audible Navigator narration is included automatically.
+Keep the Navigator speaker unmuted to include voice. The microphone, other tab sounds,
+and system audio are excluded. Recording is capped at ten minutes.
+Use synthetic data for EHR demo recordings.
 
 ## Disable or remove Navigator
 
@@ -154,39 +228,47 @@ after wiring authorized transcription. This integration requires no Deepgram cre
 
 ### Maximus EHR localhost example
 
-The [EHR example](../examples/ehr-project-discovery) replaces the former Patient Search
-catalogue with automatic source discovery. It keeps the EHR bearer/device headers and
+The [configured EHR example](../examples/ehr-configured) combines the three editable lists
+with automatic source discovery. It keeps the EHR bearer/device headers and
 uses the EHR's own rights endpoint. Signed-in users can ask about every entry in the static
 discovery index. The example forwards matched feature labels and the question's intent.
 The Add Patient demo requires the EHR's patient-edit right to open the blank New Patient form.
 It narrates the Patient tab, Create Patient button, and form, with the current narration in a
 tooltip beside the demo cursor and in captions at the bottom center. The demo leaves form values blank.
 
-The same presentation opens and explains each available main navigation module. A module tour
-waits for the matching Angular tab panel before narrating it. For a particular feature inside
-a module, register its approved controls, ordered steps, and completion signals separately.
+Each available main module has an overview tour and a registered task walkthrough. Try
+`How do I book an appointment?` (requires Scheduler edit access and an available slot),
+`Find Lab Order`, or `Find a Support Request`. Ask `How does AI Scribe work?` to see
+the fictional transcript and draft review preview when AI Copilot and the AI Assistant right
+are enabled. That preview does not use an actual patient or microphone. The walkthroughs open registered screens or
+blank forms and highlight task controls in order. They leave entry and submission to the user.
+Maintain the bindings in `demos.config.json`, educational text in `explainers.config.json`,
+and intro/outro combinations in `combos.config.json`. The backend reads the same files for
+approved narration.
 
-From the Auto Navigator workspace, copy `ehr-navigator.component.ts`, `patient-demo.ts`,
-`patient-demo.json`, `module-demo-bridge.ts`, `module-demos.mjs`,
-`module-demos.d.mts`, and `module-demos.json` to `D:\EHR-Fork-Navigator\src\app\navigator\`.
-Copy `handler.mjs`, `local.mjs`, `module-demos.mjs`, and `proxy.json` to
-`D:\EHR-Fork-Navigator\tools\navigator\`. Apply the [header patch](../examples/ehr-project-discovery/header.patch)
-with `git apply "D:\auto navigator\examples\ehr-project-discovery\header.patch"` from the EHR
-project root. If the header has moved, add
-`import { EhrNavigatorComponent } from '../navigator/ehr-navigator.component';` to
-`header-main.component.ts`, append it to that component's Angular `imports`, and mount
-`<li class="nav-item"><ehr-navigator /></li>` in the right-side header, just before the
-user profile dropdown.
-Apply [patient-demo.patch](../examples/ehr-project-discovery/patient-demo.patch) from the same
-host root to register the demo's patient tab, Create Patient button, and New Patient form.
+1. Install the Angular 21.2 tarball from the commands above. Copy the three config files and
+   `ehr-navigator.component.ts` from the configured example to the EHR app's `src/app/navigator/`.
+2. Copy its `local.mjs` to `tools/navigator/local.mjs`. The package supplies the authenticated
+   handler and proxy. Keep the key in your existing private env file.
+3. In the header's Angular `imports`, include `EhrNavigatorComponent` from
+   `../navigator/ehr-navigator.component`. Add `<ehr-navigator />` to the header template.
+   Use `[recording]`, `[dialog]`, `[voice]`, `[microphone]`, and `[voiceCall]` there to control the features.
 
-Before copying the files, install the package matching the EHR app's Angular version from the
-commands at the top of this guide. Do not install both compatibility tarballs in one host app.
+When upgrading an EHR host that already uses the legacy example, back up the old Navigator
+files first. Replace the wrapper and runner, then move the old `patient-demo.*`,
+`module-demo-bridge.ts`, and `module-demos.*` files out of `src/app/navigator/`. Move the
+old `handler.mjs`, `module-demos.mjs`, and `proxy.json` out of `tools/navigator/`.
+The [upgrade patch](../examples/ehr-configured/migrate-0.6.12.patch) sets the header
+switches explicitly and removes the three old Patient demo markers.
 
 The EHR runner uses the private library-workspace file
-`D:\auto navigator\.local\navigator\.env` by default. Run the following in the host folder:
+`D:\auto navigator\.local\navigator\.env` by default. To use Marin with a friendly delivery,
+set these values in the same PowerShell session before starting the runner. Omit them to use
+the adapter's default voice and delivery.
 
 ```powershell
+$env:AUTO_NAVIGATOR_OPENAI_VOICE = 'marin'
+$env:AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS = 'Speak in warm, friendly, clear English at a natural conversational pace. Use brief pauses between ideas. Keep the delivery steady and avoid rushing or drawing out words.'
 node.exe .\tools\navigator\local.mjs
 ```
 
@@ -456,7 +538,10 @@ on the backend as well. The host bridge still owns navigation, confirmation, and
 
 `AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL` optionally selects a structured-output model for this adapter.
 Hosts that manage provider settings in backend configuration can pass
-`{ apiKey, brainModel, speechModel, voice }` to `createNavigatorOpenAI`. Keep those settings on
+`{ apiKey, brainModel, speechModel, voice, speechInstructions }` to `createNavigatorOpenAI`.
+The adapter also reads `AUTO_NAVIGATOR_OPENAI_VOICE` and
+`AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS` from the backend environment or its configured
+dotenv file. Set delivery instructions only with a speech model that supports them. Keep those settings on
 the backend. The Angular component also accepts other host-provided brain and voice adapters.
 By default, it uses `gpt-5.4-mini` with low reasoning effort for decisions and `gpt-4o-mini-tts`
 for narration. Requests without reasoning use a 400-token cap. Apply any per-user quotas or

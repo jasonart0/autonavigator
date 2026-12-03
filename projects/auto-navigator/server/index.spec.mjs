@@ -57,6 +57,8 @@ test('does not fall back to the host shared key', (context) => {
 test('loads dedicated settings from a local file without changing process env', async (context) => {
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL', undefined);
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_VOICE', undefined);
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS', undefined);
   const directory = mkdtempSync(join(tmpdir(), 'navigator-env-'));
   context.after(() => rmSync(directory, { recursive: true }));
   const envFile = join(directory, '.env');
@@ -65,12 +67,27 @@ test('loads dedicated settings from a local file without changing process env', 
   writeFileSync(envFile, [
     'AUTO_NAVIGATOR_OPENAI_API_KEY="fake-local-key"',
     'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL=local-model',
+    'AUTO_NAVIGATOR_OPENAI_VOICE=marin',
+    'AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS="Speak in a warm, friendly tone."',
   ].join('\n'));
-  const fetchMock = context.mock.method(globalThis, 'fetch', async () => decisionResponse());
-  await createNavigatorOpenAI({ envFile }).explain(input);
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url) =>
+    url.endsWith('/responses') ? decisionResponse() : new Response('sample MP3'),
+  );
+  const client = createNavigatorOpenAI({ envFile });
+  await client.explain(input);
+  const audio = await client.speech('Open the form.');
+  await audio.text();
   const [, request] = fetchMock.mock.calls[0].arguments;
   assert.equal(request.headers.Authorization, 'Bearer fake-local-key');
   assert.equal(JSON.parse(request.body).model, 'local-model');
+  const [, speechRequest] = fetchMock.mock.calls[1].arguments;
+  assert.deepEqual(JSON.parse(speechRequest.body), {
+    model: 'gpt-4o-mini-tts',
+    voice: 'marin',
+    input: 'Open the form.',
+    instructions: 'Speak in a warm, friendly tone.',
+    response_format: 'mp3',
+  });
   assert.equal(env.AUTO_NAVIGATOR_OPENAI_API_KEY, undefined);
   assert.equal(env.AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL, undefined);
 });
@@ -105,6 +122,20 @@ test('uses only the dedicated key for the two fixed OpenAI endpoints', async (co
   assert.equal(JSON.parse(requests[0].init.body).max_output_tokens, 1_600);
   assert.deepEqual(JSON.parse(requests[0].init.body).reasoning, { effort: 'low' });
   assert.equal(JSON.parse(requests[1].init.body).response_format, 'mp3');
+});
+
+test('returns user-directed tutorial copy for both captions and narration', async (context) => {
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => decisionResponse({
+    intent: 'explanation',
+    explanation: 'I’ll show you how Leads works. I can help you open the form.',
+    closing: 'I recommend that you review the fields first.',
+    proposedStepIds: null,
+  }));
+  const decision = await createNavigatorOpenAI({ apiKey: 'fake-tutorial-key' }).explain(input);
+  assert.equal(decision.explanation, 'You can see how Leads works. You can open the form.');
+  assert.equal(decision.closing, 'You should review the fields first.');
+  const [, request] = fetchMock.mock.calls[0].arguments;
+  assert.match(JSON.parse(request.body).instructions, /Address the user directly/);
 });
 
 test('keeps explicit workflows separate and reports rejected keys', async (context) => {

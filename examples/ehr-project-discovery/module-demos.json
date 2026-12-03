@@ -15,5 +15,475 @@
   { "id": "care", "tab": "Care Mgmt", "name": "Care Management", "panel": "care-mgmt-main", "aliases": ["care mgmt", "care management"], "overview": "Use this workspace to browse the care management tools available to your practice." },
   { "id": "tickets", "tab": "Support Tickets", "name": "Support Tickets", "panel": "support-tickets-main", "aliases": ["support tickets", "support ticket"], "overview": "Use Support Tickets to review support requests and their status." },
   { "id": "log", "tab": "Log", "name": "Log", "panel": "log-main", "aliases": ["log", "activity log"], "overview": "Use the Log workspace to review the log views available to your account." },
-  { "id": "help", "tab": "Help", "name": "Help", "panel": "app-bot", "aliases": ["help", "help bot"], "overview": "Use the Help area to find the assistance tools enabled for your practice." }
+  { "id": "help", "tab": "Help", "name": "Help", "panel": "app-bot", "aliases": ["help", "help bot"], "overview": "Use the Help area to find the assistance tools enabled for your practice." },
+  {
+    "id": "dashboard-widgets",
+    "tab": "Home",
+    "name": "Review dashboard widgets",
+    "panel": "dashboard-main",
+    "aliases": [
+      "review dashboard widgets",
+      "dashboard widgets"
+    ],
+    "overview": "This walkthrough shows where to review practice summary cards.",
+    "steps": [
+      {
+        "label": "Dashboard cards",
+        "selector": ".dashboardCards",
+        "instruction": "Review the dashboard cards for the work queues and counts available to your account."
+      }
+    ]
+  },
+  {
+    "id": "new-appointment",
+    "tab": "Scheduler",
+    "name": "New Appointment",
+    "panel": "scheduler-main",
+    "aliases": [
+      "new appointment",
+      "add appointment",
+      "add an appointment",
+      "create appointment",
+      "create an appointment",
+      "book appointment",
+      "book an appointment",
+      "schedule appointment",
+      "schedule an appointment"
+    ],
+    "overview": "This walkthrough opens a blank appointment for an available time and shows the booking details.",
+    "permission": "scheduler_edit",
+    "dialog": "ngb-modal-window appointment-popup",
+    "steps": [
+      {
+        "label": "Available time slot",
+        "selector": "button.scheduler-time-btn:not(:disabled):not(.scheduler-time-btn-disabled):not(.scheduler-time-btn-higlighted)",
+        "instruction": "An enabled time opens the appointment form for the selected date and provider.",
+        "opens": ".ap-content"
+      },
+      {
+        "label": "Appointment details",
+        "selector": ".ap-content",
+        "instruction": "Choose the patient and review the location, provider, date, time, and visit reason. The demo leaves the form for you to review."
+      }
+    ]
+  },
+  {
+    "id": "find-patient",
+    "tab": "Find/Open Patient",
+    "name": "Find a Patient",
+    "panel": "patient-main",
+    "aliases": [
+      "find a patient",
+      "look up a patient",
+      "search for a patient",
+      "find patient by name",
+      "patient lookup"
+    ],
+    "overview": "This walkthrough shows the search box for finding a patient.",
+    "steps": [
+      {
+        "label": "Patient search field",
+        "selector": "#ctrlPatientSearch",
+        "instruction": "Enter the search criteria here. Verify the result before opening a patient record."
+      }
+    ]
+  },
+  {
+    "id": "message-inbox",
+    "tab": "Internal Messages",
+    "name": "Review the Message Inbox",
+    "panel": "messages-main",
+    "aliases": [
+      "review the message inbox",
+      "check inbox",
+      "message inbox",
+      "review inbox"
+    ],
+    "overview": "This walkthrough shows the Inbox and the Drafts and Sent folders.",
+    "steps": [
+      {
+        "label": "Inbox",
+        "selector": "a.msg-rail-item[title=\"Inbox\"]",
+        "instruction": "Select Inbox when you want to review incoming internal messages."
+      },
+      {
+        "label": "Drafts",
+        "selector": "a.msg-rail-item[title=\"Drafts\"]",
+        "instruction": "Drafts is where you can return to unfinished messages."
+      },
+      {
+        "label": "Sent",
+        "selector": "a.msg-rail-item[title=\"Sent\"]",
+        "instruction": "Use Sent to review messages you have already sent."
+      }
+    ]
+  },
+  {
+    "id": "find-lab-order",
+    "tab": "Lab Order Search",
+    "name": "Find Lab Order",
+    "panel": "labs-main",
+    "aliases": [
+      "find lab order",
+      "find a lab order",
+      "finding a lab order",
+      "search for a lab order",
+      "look up lab order",
+      "filter lab orders"
+    ],
+    "overview": "This walkthrough opens the order search filters and shows how to narrow a search.",
+    "steps": [
+      {
+        "label": "Order Search",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Order Search",
+        "instruction": "Select Order Search to work with lab orders.",
+        "opens": "patient-lab-order-search #drptestcategory"
+      },
+      {
+        "label": "Test Category",
+        "selector": "patient-lab-order-search #drptestcategory",
+        "instruction": "Use Test Category to narrow the search to a type of test."
+      },
+      {
+        "label": "Status",
+        "selector": "patient-lab-order-search #drpStatus",
+        "instruction": "Choose a status to filter orders by where they are in the workflow."
+      },
+      {
+        "label": "Order Date",
+        "selector": "patient-lab-order-search input[name=\"txtDateFrom\"]",
+        "instruction": "Set an Order Date range before running your search."
+      }
+    ]
+  },
+  {
+    "id": "find-patient-letter",
+    "tab": "Patient Letters",
+    "name": "Find a Patient Letter",
+    "panel": "letters-main",
+    "aliases": [
+      "find a patient letter",
+      "find patient letter",
+      "filter patient letters"
+    ],
+    "overview": "This walkthrough shows the filters for locating an existing patient letter.",
+    "steps": [
+      {
+        "label": "Patient search",
+        "selector": "#mainPatientSearch",
+        "instruction": "Use the patient search field to narrow the list to the right patient."
+      },
+      {
+        "label": "From date",
+        "selector": "input[name=\"mainFromDate\"]",
+        "instruction": "Use the date range to narrow the results before selecting a letter."
+      }
+    ]
+  },
+  {
+    "id": "appointment-report",
+    "tab": "Reports",
+    "name": "Appointment Report",
+    "panel": "reports-main",
+    "aliases": [
+      "appointment report",
+      "run appointment report",
+      "view appointment report"
+    ],
+    "overview": "This walkthrough opens the Appointment Report workspace so you can review its filters.",
+    "steps": [
+      {
+        "label": "Appointment Report",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Appointment Report",
+        "instruction": "Select Appointment Report in the report list.",
+        "opens": "rpt-appointments"
+      },
+      {
+        "label": "Appointment Report workspace",
+        "selector": "rpt-appointments",
+        "instruction": "Review the report filters and choose the dates and options you need before running it."
+      }
+    ]
+  },
+  {
+    "id": "practice-setup",
+    "tab": "Admin Setting",
+    "name": "Find Practice Setup",
+    "panel": "setting-main",
+    "aliases": [
+      "find practice setup",
+      "practice setup",
+      "practice settings setup",
+      "open practice setup"
+    ],
+    "overview": "This walkthrough shows where to find practice configuration.",
+    "steps": [
+      {
+        "label": "Setup",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Setup",
+        "instruction": "Select Setup to see the practice configuration sections."
+      },
+      {
+        "label": "User Settings",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "User Settings",
+        "instruction": "User Settings is the adjacent tab for user-level configuration."
+      }
+    ]
+  },
+  {
+    "id": "user-admin-sections",
+    "tab": "User Admin",
+    "name": "Find User Administration Sections",
+    "panel": "users-admin-settings",
+    "aliases": [
+      "find user administration sections",
+      "find user admin sections",
+      "browse user admin sections"
+    ],
+    "overview": "This walkthrough shows where assigned User Admin sections are listed.",
+    "steps": [
+      {
+        "label": "Assigned sections",
+        "selector": ".reports-sidebar-menu",
+        "instruction": "Pick the administration section assigned to your role from this list."
+      }
+    ]
+  },
+  {
+    "id": "received-faxes",
+    "tab": "Fax Send/Receive",
+    "name": "Review Received Faxes",
+    "panel": "fax-main",
+    "aliases": [
+      "review received faxes",
+      "received faxes",
+      "fax inbox",
+      "find incoming faxes"
+    ],
+    "overview": "This walkthrough opens the received fax queue.",
+    "steps": [
+      {
+        "label": "Received Faxes",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Received Faxes",
+        "instruction": "Select Received Faxes to see the incoming queue.",
+        "opens": "fax-received"
+      },
+      {
+        "label": "Received fax queue",
+        "selector": "fax-received",
+        "instruction": "Review the incoming queue here before opening any fax."
+      }
+    ]
+  },
+  {
+    "id": "claim-status",
+    "tab": "Billing",
+    "name": "Find Claim Status",
+    "panel": "billing-main",
+    "aliases": [
+      "find claim status",
+      "claim status",
+      "check claim status"
+    ],
+    "overview": "This walkthrough shows where claim status can be reviewed in Billing.",
+    "steps": [
+      {
+        "label": "Claim Status",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Claim Status",
+        "instruction": "Use Claim Status to find the status of claims."
+      },
+      {
+        "label": "Claims",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Claims",
+        "instruction": "Use the Claims tab to return to the claims workspace."
+      }
+    ]
+  },
+  {
+    "id": "televisit-room",
+    "tab": "Televisit",
+    "name": "Find the Televisit Waiting Room",
+    "panel": "call-manager",
+    "aliases": [
+      "find the televisit waiting room",
+      "find televisit waiting room",
+      "televisit waiting room",
+      "show waiting room"
+    ],
+    "overview": "This walkthrough shows where the Televisit waiting room opens.",
+    "steps": [
+      {
+        "label": "Televisit workspace",
+        "selector": ".iframe-container",
+        "instruction": "The embedded workspace contains the waiting room. Review it here before choosing any call action."
+      }
+    ]
+  },
+  {
+    "id": "pcc-facility",
+    "tab": "PointClickCare",
+    "name": "Select a PointClickCare Facility",
+    "panel": "pcc-integration",
+    "aliases": [
+      "select a pointclickcare facility",
+      "pointclickcare facility",
+      "filter pointclickcare patients"
+    ],
+    "overview": "This walkthrough shows how to narrow the PointClickCare patient list.",
+    "steps": [
+      {
+        "label": "Facility selector",
+        "selector": "select.pcc-int-facility-select",
+        "instruction": "Select the facility you want to review."
+      },
+      {
+        "label": "Search field",
+        "selector": "input.pcc-int-search-input",
+        "instruction": "Use the search field to narrow the visible list."
+      }
+    ]
+  },
+  {
+    "id": "care-date-filter",
+    "tab": "Care Mgmt",
+    "name": "Filter Care Management Requests",
+    "panel": "care-mgmt-main",
+    "aliases": [
+      "filter care management requests",
+      "find care management requests",
+      "care management date filter"
+    ],
+    "overview": "This walkthrough shows how to narrow care management requests by submission date.",
+    "steps": [
+      {
+        "label": "Submitted from",
+        "selector": "input[aria-label=\"Submitted from\"]",
+        "instruction": "Choose the beginning of the submission date range."
+      },
+      {
+        "label": "Submitted to",
+        "selector": "input[aria-label=\"Submitted to\"]",
+        "instruction": "Choose the end of the range to narrow the list."
+      }
+    ]
+  },
+  {
+    "id": "find-support-request",
+    "tab": "Support Tickets",
+    "name": "Find a Support Request",
+    "panel": "support-tickets-main",
+    "aliases": [
+      "find a support request",
+      "find support request",
+      "search support tickets",
+      "filter support tickets"
+    ],
+    "overview": "This walkthrough shows how to find an existing support request.",
+    "steps": [
+      {
+        "label": "Search requests",
+        "selector": "input[placeholder=\"Search requests\"]",
+        "instruction": "Enter a search term to narrow the list of requests."
+      },
+      {
+        "label": "Status",
+        "selector": "select[aria-label=\"Status\"]",
+        "instruction": "Choose a status to filter the list further."
+      },
+      {
+        "label": "Request type",
+        "selector": "select[aria-label=\"Request type\"]",
+        "instruction": "Use Request type to narrow the list to the kind of request you want."
+      }
+    ]
+  },
+  {
+    "id": "find-login-log",
+    "tab": "Log",
+    "name": "Find the Login Log",
+    "panel": "log-main",
+    "aliases": [
+      "find the login log",
+      "find login log",
+      "login log",
+      "view login log"
+    ],
+    "overview": "This walkthrough shows where login activity is listed for authorized users.",
+    "steps": [
+      {
+        "label": "Login Log",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Login Log",
+        "instruction": "Use Login Log to find sign-in activity."
+      },
+      {
+        "label": "Audit Log",
+        "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+        "text": "Audit Log",
+        "instruction": "Audit Log is the separate tab for audit activity."
+      }
+    ]
+  },
+  {
+    "id": "help-question",
+    "tab": "Help",
+    "name": "Ask a Help Question",
+    "panel": "app-bot",
+    "aliases": [
+      "ask a help question",
+      "ask help a question",
+      "use help chat"
+    ],
+    "overview": "This walkthrough shows where to enter an EHR product question in Help.",
+    "steps": [
+      {
+        "label": "Help question field",
+        "selector": "#chat-input",
+        "instruction": "Type a product question here and review it before you send it."
+      }
+    ]
+  },
+  {
+    "id": "ai-scribe-demo",
+    "tab": "AI Scribe practice preview",
+    "name": "AI Scribe",
+    "panel": "[data-ehr-scribe-preview]",
+    "aliases": [
+      "ai scribe", "ai scribe demo", "clinical scribe", "scribe", "use ai scribe",
+      "generate a note with ai scribe"
+    ],
+    "overview": "AI Scribe turns a visit transcript into a draft note for clinician review. This walkthrough shows where the visit input goes, how to review the transcript, and what to check in the generated draft.",
+    "permission": "ai_assistant",
+    "preview": true,
+    "steps": [
+      {
+        "label": "Visit input",
+        "selector": "[data-ehr-scribe-input]",
+        "instruction": "The live workflow begins with Transcribe after the required consent. Here, we use a fictional conversation, so there is no microphone recording or patient chart."
+      },
+      {
+        "label": "Sample transcript",
+        "selector": "[data-ehr-scribe-transcript]",
+        "instruction": "Review the transcript before generating the note. Check that each speaker is identified correctly and that the text reflects what was actually said."
+      },
+      {
+        "label": "Show sample draft",
+        "selector": "[data-ehr-scribe-show-draft]",
+        "opens": "[data-ehr-scribe-draft]",
+        "instruction": "In a live visit, Generate Note uses the reviewed transcript and any instructions you provided. You can review a prepared sample draft to see the result."
+      },
+      {
+        "label": "Draft review",
+        "selector": "[data-ehr-scribe-draft]",
+        "instruction": "Compare each part of the draft with the transcript and correct any omissions or errors. A draft is ready for the chart only after the clinician reviews it."
+      }
+    ]
+  }
 ]

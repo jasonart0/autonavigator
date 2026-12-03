@@ -30,6 +30,8 @@ export interface NavigatorOpenAIOptions {
   brainModel?: string;
   speechModel?: string;
   voice?: string;
+  /** Optional delivery instructions for a speech model that supports them. */
+  speechInstructions?: string;
   transcriptionModel?: string;
   reasoningEffort?: ReasoningEffort;
   workflowReasoningEffort?: ReasoningEffort;
@@ -88,3 +90,20 @@ export interface NavigatorProjectAssistantOptions<Caller> {
 export function createNavigatorProjectAssistant<Caller>(
   options: NavigatorProjectAssistantOptions<Caller>,
 ): { handle(request: Request): Promise<Response> };
+
+type ConfiguredNarrationCopy = {
+  id: string; name: string; description: string; permission?: string; aliases?: readonly string[];
+};
+
+export function createConfiguredNarration(config: {
+  demos?: readonly (ConfiguredNarrationCopy & {
+    result: string; steps: readonly { instruction: string }[]; preview?: object;
+  })[];
+  explainers?: readonly ConfiguredNarrationCopy[];
+  combos?: readonly { demoId: string; explainerId?: string; intro: string; outro: string }[];
+}, applicationName: string): {
+  findQuestion(question: string): { name: string; preview: boolean } | undefined;
+  approve(text: string, hasPermission: (permission: string) => boolean): boolean | undefined;
+};
+
+export function startEhrNavigatorLocal(options?: { projectRoot?: string; envFile?: string }): void;

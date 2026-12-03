@@ -21,7 +21,10 @@ const dist = join(root, 'dist');
 const stage = mkdtempSync(join(toolchain, '.pack-'));
 const output = join(stage, 'output');
 const manifest = JSON.parse(readFileSync(join(library, 'package.json'), 'utf8'));
-const serverFiles = ['index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs'];
+const serverFiles = [
+  'index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs',
+  'configured-narration.mjs', 'ehr-configured-handler.mjs', 'ehr-local.mjs', 'ehr-proxy.json',
+];
 
 function writeJson(path, data) {
   writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
@@ -82,14 +85,14 @@ try {
   }
   console.log('Angular 19 application linker accepted the package.');
 
-  mkdirSync(dist, { recursive: true });
-  execFileSync(
-    process.execPath,
-    [process.env.npm_execpath, 'pack', output, '--pack-destination', dist],
-    {
-      stdio: 'inherit',
-    },
-  );
+  if (!process.argv.includes('--check-only')) {
+    mkdirSync(dist, { recursive: true });
+    execFileSync(
+      process.execPath,
+      [process.env.npm_execpath, 'pack', output, '--pack-destination', dist],
+      { stdio: 'inherit' },
+    );
+  }
 } finally {
   const resolvedStage = realpathSync(stage);
   if (dirname(resolvedStage) === toolchain && basename(resolvedStage).startsWith('.pack-')) {

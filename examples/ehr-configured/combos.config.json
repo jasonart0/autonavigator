@@ -1,0 +1,219 @@
+[
+  {
+    "id": "ehr-add-patient",
+    "demoId": "ehr-add-patient",
+    "intro": "Here is how you can register a patient in Maximus EHR.",
+    "outro": "The form is ready for you to review. The demo leaves it blank."
+  },
+  {
+    "id": "ehr-module-home",
+    "demoId": "ehr-module-home",
+    "intro": "You can follow this walkthrough for Dashboard in Maximus EHR.",
+    "outro": "That is where to find Dashboard."
+  },
+  {
+    "id": "ehr-module-scheduler",
+    "demoId": "ehr-module-scheduler",
+    "intro": "You can follow this walkthrough for Scheduler in Maximus EHR.",
+    "outro": "That is where to find Scheduler."
+  },
+  {
+    "id": "ehr-module-patient-search",
+    "demoId": "ehr-module-patient-search",
+    "intro": "You can follow this walkthrough for Patient Search in Maximus EHR.",
+    "outro": "That is where to find Patient Search."
+  },
+  {
+    "id": "ehr-module-messages",
+    "demoId": "ehr-module-messages",
+    "intro": "You can follow this walkthrough for Internal Messages in Maximus EHR.",
+    "outro": "That is where to find Internal Messages."
+  },
+  {
+    "id": "ehr-module-labs",
+    "demoId": "ehr-module-labs",
+    "intro": "You can follow this walkthrough for Lab Order Search in Maximus EHR.",
+    "outro": "That is where to find Lab Order Search."
+  },
+  {
+    "id": "ehr-module-letters",
+    "demoId": "ehr-module-letters",
+    "intro": "You can follow this walkthrough for Patient Letters in Maximus EHR.",
+    "outro": "That is where to find Patient Letters."
+  },
+  {
+    "id": "ehr-module-reports",
+    "demoId": "ehr-module-reports",
+    "intro": "You can follow this walkthrough for Reports in Maximus EHR.",
+    "outro": "That is where to find Reports."
+  },
+  {
+    "id": "ehr-module-admin",
+    "demoId": "ehr-module-admin",
+    "intro": "You can follow this walkthrough for Admin Settings in Maximus EHR.",
+    "outro": "That is where to find Admin Settings."
+  },
+  {
+    "id": "ehr-module-user-admin",
+    "demoId": "ehr-module-user-admin",
+    "intro": "You can follow this walkthrough for User Administration in Maximus EHR.",
+    "outro": "That is where to find User Administration."
+  },
+  {
+    "id": "ehr-module-fax",
+    "demoId": "ehr-module-fax",
+    "intro": "You can follow this walkthrough for Fax in Maximus EHR.",
+    "outro": "That is where to find Fax."
+  },
+  {
+    "id": "ehr-module-billing",
+    "demoId": "ehr-module-billing",
+    "intro": "You can follow this walkthrough for Billing in Maximus EHR.",
+    "outro": "That is where to find Billing."
+  },
+  {
+    "id": "ehr-module-televisit",
+    "demoId": "ehr-module-televisit",
+    "intro": "You can follow this walkthrough for Televisit in Maximus EHR.",
+    "outro": "That is where to find Televisit."
+  },
+  {
+    "id": "ehr-module-pcc",
+    "demoId": "ehr-module-pcc",
+    "intro": "You can follow this walkthrough for PointClickCare in Maximus EHR.",
+    "outro": "That is where to find PointClickCare."
+  },
+  {
+    "id": "ehr-module-care",
+    "demoId": "ehr-module-care",
+    "intro": "You can follow this walkthrough for Care Management in Maximus EHR.",
+    "outro": "That is where to find Care Management."
+  },
+  {
+    "id": "ehr-module-tickets",
+    "demoId": "ehr-module-tickets",
+    "intro": "You can follow this walkthrough for Support Tickets in Maximus EHR.",
+    "outro": "That is where to find Support Tickets."
+  },
+  {
+    "id": "ehr-module-log",
+    "demoId": "ehr-module-log",
+    "intro": "You can follow this walkthrough for Log in Maximus EHR.",
+    "outro": "That is where to find Log."
+  },
+  {
+    "id": "ehr-module-help",
+    "demoId": "ehr-module-help",
+    "intro": "You can follow this walkthrough for Help in Maximus EHR.",
+    "outro": "That is where to find Help."
+  },
+  {
+    "id": "ehr-module-dashboard-widgets",
+    "demoId": "ehr-module-dashboard-widgets",
+    "intro": "You can follow this walkthrough for Review dashboard widgets in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-new-appointment",
+    "demoId": "ehr-module-new-appointment",
+    "intro": "You can follow this walkthrough for New Appointment in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-find-patient",
+    "demoId": "ehr-module-find-patient",
+    "intro": "You can follow this walkthrough for Find a Patient in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-message-inbox",
+    "demoId": "ehr-module-message-inbox",
+    "intro": "You can follow this walkthrough for Review the Message Inbox in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-find-lab-order",
+    "demoId": "ehr-module-find-lab-order",
+    "intro": "You can follow this walkthrough for Find Lab Order in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-find-patient-letter",
+    "demoId": "ehr-module-find-patient-letter",
+    "intro": "You can follow this walkthrough for Find a Patient Letter in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-appointment-report",
+    "demoId": "ehr-module-appointment-report",
+    "intro": "You can follow this walkthrough for Appointment Report in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-practice-setup",
+    "demoId": "ehr-module-practice-setup",
+    "intro": "You can follow this walkthrough for Find Practice Setup in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-user-admin-sections",
+    "demoId": "ehr-module-user-admin-sections",
+    "intro": "You can follow this walkthrough for Find User Administration Sections in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-received-faxes",
+    "demoId": "ehr-module-received-faxes",
+    "intro": "You can follow this walkthrough for Review Received Faxes in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-claim-status",
+    "demoId": "ehr-module-claim-status",
+    "intro": "You can follow this walkthrough for Find Claim Status in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-televisit-room",
+    "demoId": "ehr-module-televisit-room",
+    "intro": "You can follow this walkthrough for Find the Televisit Waiting Room in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-pcc-facility",
+    "demoId": "ehr-module-pcc-facility",
+    "intro": "You can follow this walkthrough for Select a PointClickCare Facility in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-care-date-filter",
+    "demoId": "ehr-module-care-date-filter",
+    "intro": "You can follow this walkthrough for Filter Care Management Requests in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-find-support-request",
+    "demoId": "ehr-module-find-support-request",
+    "intro": "You can follow this walkthrough for Find a Support Request in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-find-login-log",
+    "demoId": "ehr-module-find-login-log",
+    "intro": "You can follow this walkthrough for Find the Login Log in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-help-question",
+    "demoId": "ehr-module-help-question",
+    "intro": "You can follow this walkthrough for Ask a Help Question in Maximus EHR.",
+    "outro": "You can use these controls when you are ready to do this task."
+  },
+  {
+    "id": "ehr-module-ai-scribe-demo",
+    "demoId": "ehr-module-ai-scribe-demo",
+    "explainerId": "ai-scribe-help",
+    "intro": "You can follow this walkthrough for AI Scribe in Maximus EHR.",
+    "outro": "Review the transcript and the draft before you make any change in the live chart."
+  }
+]

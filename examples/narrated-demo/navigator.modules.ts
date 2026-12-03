@@ -7,7 +7,7 @@ export const aiScribeFeature: NavigatorFeature = {
   keywords: ['scribe', 'draft notes'],
   permission: 'scribe:view',
   presentation: {
-    intro: 'Let me show you how AI Scribe works in {applicationName}.',
+    intro: 'Here is how you can use AI Scribe in {applicationName}.',
     outro: 'In {applicationName}, {featureName} gives you a draft to review, so you can start with a draft instead of a blank page.',
     demoWorkflowId: 'scribe-preview',
   },

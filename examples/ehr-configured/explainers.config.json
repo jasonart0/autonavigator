@@ -1,0 +1,8 @@
+[
+  {
+    "id": "ai-scribe-help",
+    "name": "AI Scribe",
+    "description": "AI Scribe turns a visit transcript into a draft note for clinician review. This walkthrough shows where the visit input goes, how to review the transcript, and what to check in the generated draft.",
+    "permission": "ai_assistant"
+  }
+]
