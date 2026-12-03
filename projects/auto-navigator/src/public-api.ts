@@ -17,5 +17,6 @@ export {
   type NavigatorConfiguredTarget,
 } from './lib/configured';
 export { extendNavigatorKnowledge } from './lib/module-catalogue';
+export { createEhrNavigator } from './lib/ehr-configured';
 export { createNavigatorKnowledgeLoader, type NavigatorMetadataRoute } from './lib/knowledge-sources';
 export type * from './lib/contracts';

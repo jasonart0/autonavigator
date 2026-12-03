@@ -22,18 +22,16 @@ export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: conf
     (existsSync(navigatorEnv) ? navigatorEnv : undefined) ||
     (existsSync(hostEnv) ? hostEnv : undefined) ||
     resolve(projectRoot, '..', 'auto navigator', '.local', 'navigator', '.env');
-  const loadConfig = (name) => {
-    const path = resolve(projectRoot, 'src/app/navigator', name);
-    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
-  };
+  const lookup = ['demos', 'explainers', 'combos'].map((name) =>
+    [name, resolve(projectRoot, 'src/app/navigator', `${name}.config.json`)]);
   const settings = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
   const sandboxBase = process.env.AUTO_NAVIGATOR_SANDBOX_API_BASE ?? settings.AUTO_NAVIGATOR_SANDBOX_API_BASE;
   const allowSandboxDemo = Boolean(sandboxBase && new URL(sandboxBase).href === apiBase.href);
-  const catalogue = {
-    demos: loadConfig('demos.config.json'),
-    explainers: loadConfig('explainers.config.json'),
-    combos: loadConfig('combos.config.json'),
-  };
+  const packagedCatalogue = new URL('./ehr-catalogue.json', import.meta.url);
+  const defaultCatalogue = existsSync(packagedCatalogue) ? packagedCatalogue : new URL('../src/lib/ehr-catalogue.json', import.meta.url);
+  const catalogue = lookup.some(([, path]) => existsSync(path)) ? Object.fromEntries(lookup.map(([name, path]) =>
+    [name, existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : []])) :
+    JSON.parse(readFileSync(defaultCatalogue, 'utf8'));
   const handle = createEhrNavigatorHandler({
     apiBase, projectRoot, envFile, createNavigatorProjectAssistant, createNavigatorProjectDiscovery,
     catalogue, allowSandboxDemo,

@@ -80,9 +80,10 @@ const noKnowledge: NavigatorKnowledge = {
 
 function command(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-    .replace(/^please /, '')
-    .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |explain and demo |explain |demonstrate |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
-    .replace(/^the /, '').replace(/(?: works?| module| tab| ka demo| dikhao| explain karo| please)+$/, '');
+    .replace(/^(?:please |can you |could you )+/, '')
+    .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |explain and demo |(?:just |only )?explain |demonstrate |demo |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
+    .trim().replace(/^(?:the |a demo of )+/, '')
+    .replace(/(?: works?| module| tab| ka demo| demo| dikhao| explain karo| please)+$/, '');
 }
 
 function entriesFor(options: NavigatorConfiguredOptions) {
@@ -172,7 +173,8 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
   const entries = entriesFor(options);
   const endpoint = navigatorApiPath(ui.apiEndpoint);
   const base = createNavigatorProjectBridge({ endpoint, isAuthenticated, onAccessChanged, headers });
-  const transport = createNavigatorHttpProviders({ endpoint, voiceInput: ui.voiceInput, headers });
+  const transport = createNavigatorHttpProviders({ endpoint, voiceInput: ui.voiceInput,
+    automaticDemo: !!ui.automaticDemo, headers });
   let revision = 0;
   const permitted = (key?: string) => isAuthenticated() && (!key || hasPermission?.(key) === true);
   const visible = (element: HTMLElement | null | undefined) =>
@@ -321,13 +323,19 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           const selection = input.selectedWorkflow;
           const requested = command(input.request);
           const scoped = new Set(input.features.map(({ id }) => id));
-          const entry = entries.find((candidate) =>
+          let entry = entries.find((candidate) =>
             selection ? candidate.feature.id === selection.featureId :
               candidate.commands.has(requested) && (!available(candidate) ||
                 scoped.has(candidate.feature.id) || input.features.length !== 1));
           if (!entry) {
             if (selection || !discover) return { intent: 'unsupported', explanation: 'No matching configured feature is available.' };
-            return transport.brain.explain(input, signal);
+            const decision = await transport.brain.explain(input, signal);
+            if (decision.intent !== 'explanation') return decision;
+            const feature = input.features.find(({ id }) => id === decision.featureId);
+            if (!feature) return decision;
+            const candidates = entries.filter((candidate) => candidate.commands.has(command(feature.name)));
+            if (candidates.length !== 1) return decision;
+            [entry] = candidates;
           }
           if (!available(entry) || (selection && (!entry.demo || entry.workflowId !== selection.workflowId))) {
             return { intent: 'unsupported', explanation: entry.demo?.deniedMessage ??

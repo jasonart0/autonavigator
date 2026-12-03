@@ -1,8 +1,9 @@
 const normalize = (value) => value.normalize('NFKC').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-  .replace(/^please /, '')
-  .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |explain and demo |explain |demonstrate |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
-  .replace(/^the /, '').replace(/(?: works?| module| tab| ka demo| dikhao| explain karo| please)+$/, '');
+  .replace(/^(?:please |can you |could you )+/, '')
+  .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |explain and demo |(?:just |only )?explain |demonstrate |demo |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
+  .trim().replace(/^(?:the |a demo of )+/, '')
+  .replace(/(?: works?| module| tab| ka demo| demo| dikhao| explain karo| please)+$/, '');
 
 /** Resolve developer-authored help phrases and speech without trusting client-provided text. */
 export function createConfiguredNarration({ demos = [], explainers = [], combos = [] }, applicationName) {

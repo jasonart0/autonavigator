@@ -9,7 +9,8 @@
     "server/configured-narration.mjs",
     "server/ehr-configured-handler.mjs",
     "server/ehr-local.mjs",
-    "server/ehr-proxy.json"
+    "server/ehr-proxy.json",
+    { "glob": "ehr-catalogue.json", "input": "src/lib", "output": "server" }
   ],
   "lib": {
     "entryFile": "src/public-api.ts"

@@ -572,6 +572,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       );
       const presentationDemo = config.presentation?.demoOnExplain
         ? verifiedPresentationDemo(latest, host, plan.feature) : undefined;
+      const explainOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(request);
       const explicitPresentationDemo = !!(
         selection && mode === 'demo' && config.defaultMode !== 'demo' &&
         presentationDemo?.id === plan.workflow?.id && presentationDemo
@@ -580,7 +581,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         (config.defaultMode !== 'demo' || !plan.workflow?.steps.every((step) => step.allowDemo)))
         throw new Error('The host has not enabled automatic execution for this workflow.');
       const automaticDemo =
-        !selection && decision.intent !== 'location' && decision.intent !== 'recommendation'
+        !selection && !explainOnly && decision.intent !== 'location' && decision.intent !== 'recommendation'
           ? presentationDemo
           : undefined;
       const workflow = plan.workflow || automaticDemo;
@@ -591,8 +592,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       const authorizedDemo = () => !!automatic && host.isAuthenticated() && automatic.isAuthorized() &&
         this.document.location?.origin === automatic.sandboxOrigin;
       const discoverDemo = !workflow && !selection && !!demoProvider && latest.automaticDemo === true && authorizedDemo() &&
-        modeForFeature !== 'explain' && decision.intent !== 'location' &&
-        !/\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(request);
+        modeForFeature !== 'explain' && decision.intent !== 'location' && !explainOnly;
       if (discoverDemo) run.mode = 'demo';
       const lines = present
         ? presentationLines(config.applicationName, plan.feature, config.presentation, decision.closing)

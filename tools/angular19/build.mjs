@@ -50,7 +50,8 @@ try {
   const tsconfig = join(stage, 'tsconfig.json');
   writeJson(packageConfig, {
     dest: './output',
-    assets: serverFiles.map((file) => 'server/' + file),
+    assets: [...serverFiles.map((file) => 'server/' + file),
+      { glob: 'ehr-catalogue.json', input: 'src/lib', output: 'server' }],
     lib: { entryFile: 'src/public-api.ts' },
   });
   writeJson(tsconfig, {
@@ -60,6 +61,7 @@ try {
       module: 'ES2022',
       moduleResolution: 'bundler',
       declaration: true,
+      resolveJsonModule: true,
       experimentalDecorators: true,
       skipLibCheck: true,
       importHelpers: true,

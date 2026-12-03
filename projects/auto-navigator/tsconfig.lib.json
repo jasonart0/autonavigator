@@ -5,6 +5,7 @@
   "compilerOptions": {
     "outDir": "../../out-tsc/lib",
     "declaration": true,
+    "resolveJsonModule": true,
     "declarationMap": true,
     "types": []
   },
