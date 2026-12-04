@@ -467,7 +467,22 @@ describe('Auto Navigator public integration', () => {
     expect(host.lang).toBe('en-US');
   });
 
-  it('stays in the call through a quiet turn, narrates a question, and listens again', async () => {
+  it('puts dictation in the input for review without submitting a request', async () => {
+    const explain = vi.fn<NavigatorBrainProvider['explain']>();
+    const listen = vi.spyOn(NavigatorMicrophone.prototype, 'toggle').mockResolvedValue('Show me Scheduler');
+    const { fixture, component } = await setup({ voiceCall: true, brain: { explain } });
+    component.open();
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Microphone"]')!.click();
+    await vi.waitFor(() => expect(component.prompt()).toBe('Show me Scheduler'));
+    fixture.detectChanges();
+    expect(root.querySelector('textarea')?.value).toBe('Show me Scheduler');
+    expect(listen).toHaveBeenCalledOnce();
+    expect(explain).not.toHaveBeenCalled();
+  });
+
+  it('stays in the call through quiet and unclear turns, then narrates a supported question', async () => {
     const close = vi.fn(async () => {});
     vi.stubGlobal('AudioContext', class {
       resume = async () => {};
@@ -475,18 +490,26 @@ describe('Auto Navigator public integration', () => {
     });
     const listen = vi.spyOn(NavigatorMicrophone.prototype, 'toggle');
     let finishListening!: () => void;
+    let clarifyListening!: (transcript: string) => void;
     listen.mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce('Explain AI Scribe')
+      .mockRejectedValueOnce({ code: 'NAVIGATOR_UNMATCHED_TRANSCRIPT' })
+      .mockImplementationOnce(() => new Promise((resolve) => { clarifyListening = resolve; }))
       .mockImplementationOnce(
         () => new Promise((resolve) => { finishListening = () => resolve(undefined); }),
       );
-    const { fixture, component, voice, bridge } = await setup({ voiceCall: true });
+    const explain = vi.fn<NavigatorBrainProvider['explain']>()
+      .mockResolvedValueOnce({ intent: 'explanation', featureId: 'scribe', explanation: 'Here is AI Scribe.' });
+    const { fixture, component, voice, bridge } = await setup({ voiceCall: true, brain: { explain } });
     const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
     try {
       component.open();
       fixture.detectChanges();
       root.querySelector<HTMLButtonElement>('.anv-request .anv-call-button')!.click();
       await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(3));
+      fixture.detectChanges();
+      expect(root.querySelector('.anv-call-status')?.textContent).toContain('Say the feature name');
+      clarifyListening('Explain AI Scribe');
+      await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(4));
       expect(voice).toHaveBeenCalled();
       expect(bridge.execute).not.toHaveBeenCalled();
       fixture.detectChanges();
@@ -518,9 +541,7 @@ describe('Auto Navigator public integration', () => {
       explanation: request.includes('draft?') ? 'You can review the draft.' : 'You can generate a sample.',
     })) };
     const { fixture, component, bridge, voice } = await setup({ voiceCall: true, catalogue: knowledge, brain,
-      display: { presentation: { demoOnExplain: true }, automaticDemo: {
-        sandboxOrigin: window.location.origin, isAuthorized: () => true,
-      } },
+      display: { presentation: { demoOnExplain: true } },
     });
     try {
       component.open();

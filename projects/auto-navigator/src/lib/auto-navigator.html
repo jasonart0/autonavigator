@@ -48,8 +48,17 @@
     <span role="status">Connecting microphone…</span>
   } @else if (microphone.state() === 'recording') {
     <span role="status">Recording question…</span>
+    <ng-container [ngTemplateOutlet]="microphoneLevel" />
   } @else if (microphone.state() === 'transcribing') {
     <span role="status">Transcribing question…</span>
+  }
+</ng-template>
+
+<ng-template #microphoneLevel>
+  @if (microphone.level() !== null) {
+    <meter class="anv-input-meter" min="0" max="100" [value]="microphone.level() ?? 0"
+      [attr.aria-label]="'Microphone input level' + (microphone.deviceLabel() ? ' for ' + microphone.deviceLabel() : '')">
+    </meter>
   }
 </ng-template>
 
@@ -137,6 +146,18 @@
       </div>
       @if (notice()) {
         <p class="anv-notice" role="status">{{ notice() }}</p>
+      }
+      @if ((hasMicrophone() || canCall()) && microphone.devices().length) {
+        <label class="anv-input-device">
+          Microphone input
+          <select #micDevice [value]="microphone.deviceId()" [disabled]="microphone.state() !== 'idle'"
+            (change)="microphone.deviceId.set(micDevice.value)">
+            <option value="">System default</option>
+            @for (device of microphone.devices(); track device.deviceId; let index = $index) {
+              <option [value]="device.deviceId">{{ device.label || 'Microphone ' + (index + 1) }}</option>
+            }
+          </select>
+        </label>
       }
       <div class="anv-request-footer">
         <ng-container [ngTemplateOutlet]="microphoneStatus" />
@@ -250,10 +271,14 @@
     class="anv-toolbar anv-call-toolbar" aria-label="Navigator voice call">
     <ng-container [ngTemplateOutlet]="moveToolbar" />
     <span class="anv-call-status" role="status">
-      {{ microphone.state() === 'transcribing' ? 'Transcribing' :
-         microphone.state() === 'recording' ? 'Listening' : 'Connecting microphone' }}
+      {{ callLine() || notice() || (microphone.state() === 'transcribing' ? 'Transcribing' :
+         microphone.state() === 'recording' ? 'Listening' : 'Connecting microphone') }}
     </span>
+    @if (audioReady()) {
+      <button type="button" class="anv-call-button" (click)="speaker()">Play voice</button>
+    }
     @if (microphone.state() === 'recording') {
+      <ng-container [ngTemplateOutlet]="microphoneLevel" />
       <button type="button" class="anv-call-button" (click)="finishVoiceTurn()">Finish speaking</button>
     }
     <button type="button" class="anv-call-button" (click)="endVoiceCall()">End call</button>

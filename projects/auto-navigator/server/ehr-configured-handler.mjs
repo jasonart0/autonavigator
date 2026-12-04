@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import { createConfiguredNarration } from './configured-narration.mjs';
 
 const title = 'Maximus EHR';
+const voiceCallGreeting = 'Hi! Which feature would you like me to show you?';
+const voiceCallReplies = new Set([
+  voiceCallGreeting,
+  'Hi! What would you like to look at together?',
+  'You’re welcome! What else would you like to see?',
+]);
 const normalize = (text) =>
   text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
     .replace(/\bnotes\b/g, 'note');
@@ -37,7 +43,7 @@ export function createEhrNavigatorHandler({
   const assistant = createNavigatorProjectAssistant({
     projectRoot,
     applicationName: title,
-    openAI: { envFile, reasoningEffort: 'none' },
+    openAI: { envFile },
     async authenticate(request, signal) {
       const authorization = request.headers.get('authorization') ?? '';
       const token = /^Bearer ([^\s]+)$/i.exec(authorization)?.[1];
@@ -73,7 +79,12 @@ export function createEhrNavigatorHandler({
     },
     allowFeature: mayExplain,
     allowDemo: allowSandboxDemo ? () => true : undefined,
-    async sanitizeQuestion(question, caller, signal) {
+    async sanitizeQuestion(question, caller, signal, kind) {
+      if (kind === 'transcribe') {
+        const phrase = normalize(question);
+        if (/^(?:hi|hello|hey|good morning|good afternoon|good evening)$/.test(phrase)) return 'hello';
+        if (/^(?:thanks|thank you|thanks a lot|thank you very much)$/.test(phrase)) return 'thank you';
+      }
       const entry = configured.findQuestion(question);
       if (entry && !entry.preview) return `Explain ${entry.name}.`;
       const words = ' ' + normalize(question) + ' ';
@@ -87,6 +98,7 @@ export function createEhrNavigatorHandler({
       return `Explain ${feature.name}.`;
     },
     async approveNarration(text, caller, signal) {
+      if (voiceCallReplies.has(text)) return true;
       const configuredLine = configured.approve(text, (permission) => caller.rights.has(permission));
       if (configuredLine !== undefined) return configuredLine;
       const approved = narration.get(caller.key);

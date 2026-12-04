@@ -84,7 +84,7 @@ export interface NavigatorProjectAssistantOptions<Caller> {
     feature: NavigatorDiscoveredFeature, caller: Caller, signal: AbortSignal,
   ): boolean | Promise<boolean>;
   sanitizeQuestion(
-    text: string, caller: Caller, signal: AbortSignal,
+    text: string, caller: Caller, signal: AbortSignal, kind?: 'transcribe',
   ): string | null | Promise<string | null>;
   approveNarration?(text: string, caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
   allowTranscription?(caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;

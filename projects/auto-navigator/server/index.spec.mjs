@@ -138,6 +138,7 @@ test('returns user-directed tutorial copy for both captions and narration', asyn
   assert.equal(decision.closing, 'You should review the fields first.');
   const [, request] = fetchMock.mock.calls[0].arguments;
   assert.match(JSON.parse(request.body).instructions, /Address the user directly/);
+  assert.match(JSON.parse(request.body).instructions, /Never mention source code, Angular, metadata, APIs/);
 
   await client.speech("I'll click Add Lead. Then, I am going to click Save.");
   const [, speech] = fetchMock.mock.calls[1].arguments;

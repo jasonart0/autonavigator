@@ -209,6 +209,10 @@ export interface NavigatorConfig {
   voiceInput?: boolean;
   /** Enables an opt-in, hands-free voice conversation using the host voice providers. */
   voiceCall?: boolean;
+  /** Optional opening line. The host voice provider must approve this exact text. */
+  voiceCallGreeting?: string;
+  /** Optional short replies keyed by the exact approved transcript from the host. */
+  voiceCallReplies?: Readonly<Record<string, string>>;
   /** Allow typed location questions to navigate to registered targets. */
   navigateOnLocation?: boolean;
   /** Maximum duration of one explanation or walkthrough. */

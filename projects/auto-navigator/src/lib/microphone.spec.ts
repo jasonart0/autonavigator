@@ -46,3 +46,59 @@ it('cancels recording without uploading it', async () => {
   expect(track.stop).toHaveBeenCalled();
   expect(provider.transcribe).not.toHaveBeenCalled();
 });
+
+it('uses the chosen physical microphone and reports which device captured audio', async () => {
+  fakeRecorder();
+  const microphone = new NavigatorMicrophone();
+  const track = { kind: 'audio', label: 'USB microphone', stop: vi.fn() };
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [track] }));
+  vi.stubGlobal('navigator', {
+    mediaDevices: {
+      getUserMedia,
+      enumerateDevices: vi.fn(async () => [
+        { kind: 'audioinput', deviceId: 'default', label: 'Default' },
+        { kind: 'audioinput', deviceId: 'usb', label: 'USB microphone' },
+        { kind: 'audiooutput', deviceId: 'speaker', label: 'Speaker' },
+      ]),
+    },
+  });
+  await microphone.refreshDevices();
+  expect(microphone.devices().map(({ deviceId }) => deviceId)).toEqual(['usb']);
+  microphone.deviceId.set('usb');
+  const provider = { transcribe: vi.fn(async () => 'Show me Scheduler') };
+  const pending = microphone.toggle(provider);
+  await vi.waitFor(() => expect(microphone.state()).toBe('recording'));
+  expect(microphone.deviceLabel()).toBe('USB microphone');
+  expect(getUserMedia).toHaveBeenCalledWith({
+    audio: { deviceId: { exact: 'usb' }, autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+  });
+  await microphone.toggle(provider);
+  await expect(pending).resolves.toBe('Show me Scheduler');
+});
+
+it('automatically finishes a call turn after speech followed by silence', async () => {
+  const track = fakeRecorder();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+  try {
+    const microphone = new NavigatorMicrophone();
+    let talking = true;
+    const audio = {
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({
+        fftSize: 1024,
+        getFloatTimeDomainData: (samples: Float32Array) => samples.fill(talking ? 0.08 : 0),
+      }),
+    } as unknown as AudioContext;
+    const provider = { transcribe: vi.fn(async () => 'Show me Scheduler') };
+    const pending = microphone.toggle(provider, audio);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(microphone.level()).toBeGreaterThan(0);
+    talking = false;
+    await vi.advanceTimersByTimeAsync(1100);
+    await expect(pending).resolves.toBe('Show me Scheduler');
+    expect(track.stop).toHaveBeenCalled();
+    expect(provider.transcribe).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});

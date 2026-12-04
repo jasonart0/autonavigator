@@ -31,7 +31,7 @@ import { SessionNarration, type SessionPhase } from './session-narration';
 import { buildRequestContext, relatedTopics, type RequestContext, type RequestOption } from './feature-discovery';
 import { planWalkthrough, presentationLines } from './walkthrough-plan';
 import { runWalkthrough } from './walkthrough';
-import { brainErrorMessage, missingBrainMessage } from './provider-errors';
+import { brainErrorMessage, missingBrainMessage, providerErrorCode, retryableVoiceInputMessage } from './provider-errors';
 import { NavigatorMicrophone } from './microphone';
 import { NavigatorScreenRecording } from './screen-recording';
 import { NavigatorToolbarDrag } from './toolbar-drag';
@@ -83,8 +83,10 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.hasVoice() && this.providers?.brain
   ));
   protected readonly voiceCall = signal(false);
+  protected readonly callLine = signal('');
   protected readonly toolbarPosition = signal<{ x: number; y: number } | null>(null);
   private callAudio?: AudioContext;
+  private callSpeechAbort?: AbortController;
   protected readonly microphone = new NavigatorMicrophone();
   protected readonly screenRecording = new NavigatorScreenRecording();
   protected readonly recordButtonLabel = computed(() => {
@@ -175,6 +177,8 @@ export class AutoNavigatorComponent implements OnDestroy {
   );
   protected readonly sessionStatus = computed(() => {
     if (this.paused()) return 'Paused';
+    if (this.voiceCall() && this.phase() === 'thinking') return 'Thinking';
+    if (this.voiceCall() && this.phase() === 'speaking') return 'Speaking';
     if (this.phase() === 'waiting' && this.progress()) return 'Waiting';
     return 'Explaining';
   });
@@ -248,6 +252,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.feedback.set(false);
     this.notice.set(this.providers?.brain ? '' : missingBrainMessage);
     this.modal.set(true);
+    if (this.canCaptureVoice()) void this.microphone.refreshDevices();
     if (this.providers?.brain) void this.loadRequestContext();
   }
 
@@ -279,16 +284,32 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.dismissRequest();
     try {
       await audio.resume();
+      const greeting = safeText(this.config?.voiceCallGreeting, 500);
+      if (greeting && this.callAudio === audio && this.host.isAuthenticated())
+        await this.speakCallLine(greeting);
       while (this.callAudio === audio && this.host.isAuthenticated()) {
-        const transcript = await this.microphone.toggle(provider, audio);
+        let transcript: string | undefined;
+        try {
+          transcript = await this.microphone.toggle(provider, audio);
+        } catch (error) {
+          const retry = retryableVoiceInputMessage(error);
+          if (!retry) throw error;
+          this.notice.set(retry);
+          continue;
+        }
         if (this.callAudio !== audio || !this.host.isAuthenticated()) return;
         if (!transcript?.trim()) continue;
+        this.notice.set('');
+        const replies = this.config?.voiceCallReplies;
+        const phrase = transcript.trim().toLowerCase();
+        const reply = replies && Object.hasOwn(replies, phrase) ? safeText(replies[phrase], 500) : undefined;
+        if (reply) {
+          await this.speakCallLine(reply);
+          continue;
+        }
         this.prompt.set(transcript);
         await this.explain();
-        if (this.modal() || this.notice()) {
-          if (!this.modal() && this.dialogEnabled()) this.modal.set(true);
-          return;
-        }
+        if (this.modal()) return;
       }
     } catch (error) {
       if (this.callAudio === audio && this.host.isAuthenticated()) {
@@ -298,6 +319,25 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
     } finally {
       if (this.callAudio === audio) this.endVoiceCall();
+    }
+  }
+
+  private async speakCallLine(text: string): Promise<void> {
+    const controller = new AbortController();
+    this.callSpeechAbort = controller;
+    this.voiceNotice.set('');
+    this.callLine.set(text);
+    try {
+      await this.sessionNarration.say(text, false, controller.signal, async <T>(operation: () => T): Promise<Awaited<T>> => {
+        controller.signal.throwIfAborted();
+        return await operation();
+      });
+      if (this.voiceNotice()) this.notice.set('Audio playback is unavailable. You can still speak a request.');
+    } finally {
+      if (this.callSpeechAbort === controller) {
+        this.callSpeechAbort = undefined;
+        this.callLine.set('');
+      }
     }
   }
 
@@ -371,6 +411,9 @@ export class AutoNavigatorComponent implements OnDestroy {
     const audio = this.callAudio;
     if (!audio) return;
     this.callAudio = undefined;
+    this.callSpeechAbort?.abort();
+    this.callSpeechAbort = undefined;
+    this.callLine.set('');
     this.voiceCall.set(false);
     this.stop();
     void audio.close().catch(() => {});
@@ -409,6 +452,21 @@ export class AutoNavigatorComponent implements OnDestroy {
       return 'Allow microphone access in your browser to speak to Navigator.';
     if (error instanceof DOMException && error.name === 'NotFoundError')
       return 'Connect a microphone and try again.';
+    if (error instanceof DOMException && error.name === 'NotReadableError')
+      return 'The microphone could not start. Check the selected device and try again.';
+    if (error instanceof DOMException && error.name === 'OverconstrainedError')
+      return 'The selected microphone is no longer available. Choose another input or System default.';
+    const retry = retryableVoiceInputMessage(error);
+    if (retry) return retry;
+    const code = providerErrorCode(error);
+    if (code === 'NAVIGATOR_SIGN_IN') return 'Sign in to EHR again to use voice input.';
+    if (code === 'NAVIGATOR_FORBIDDEN') return 'The host does not allow voice input for this session or site.';
+    if (code === 'NAVIGATOR_REQUEST_TOO_LARGE') return 'The recording is too large. Try a shorter question.';
+    if (code === 'NAVIGATOR_BAD_REQUEST') return 'The server could not read this recording. Try recording again.';
+    if (code === 'NAVIGATOR_UNAVAILABLE') return 'The transcription service could not process this recording. Try again.';
+    if (code === 'NAVIGATOR_OPENAI_KEY_MISSING' || code === 'NAVIGATOR_OPENAI_KEY_INVALID' ||
+        code === 'NAVIGATOR_BUDGET_EXCEEDED' || code === 'NAVIGATOR_RATE_LIMIT')
+      return brainErrorMessage(error);
     return fallback;
   }
 
@@ -539,7 +597,13 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
       await this.assertActive(run);
       if (decision?.intent === 'clarification' || decision?.intent === 'unsupported') {
-        this.fail(safeText(decision.explanation) || 'Which feature or task did you mean?');
+        const message = safeText(decision.explanation) || 'Which feature or task did you mean?';
+        if (this.voiceCall()) {
+          this.stop();
+          this.notice.set(message);
+        } else {
+          this.fail(message);
+        }
         return;
       }
       if (
@@ -604,7 +668,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (!this.active(run)) return;
       if (this.previousFeature !== plan.feature.id) this.previousStep = undefined;
       this.previousFeature = plan.feature.id;
-      if ((discoverDemo || workflow) && automatic && this.callAudio)
+      if ((discoverDemo || workflow) && run.mode === 'demo' && this.callAudio)
         void this.monitorDemoVoice(run, this.callAudio);
       if (!workflow && !topicId && decision.intent === 'location' && config.navigateOnLocation) {
         await this.showLocation(run, plan.feature.id, plan.feature.location);

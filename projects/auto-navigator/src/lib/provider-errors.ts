@@ -2,6 +2,17 @@ export function providerErrorCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
 }
 
+const voiceInputMessages = new Map([
+  ['NAVIGATOR_NO_SPEECH', 'No speech was detected. Speak closer to the mic and try again.'],
+  ['NAVIGATOR_UNMATCHED_TRANSCRIPT', 'Say the feature name, for example: Show me Scheduler.'],
+  ['NAVIGATOR_PRIVATE_QUESTION', 'Use a product question without private information.'],
+]);
+
+export function retryableVoiceInputMessage(error: unknown): string | undefined {
+  const code = providerErrorCode(error);
+  return typeof code === 'string' ? voiceInputMessages.get(code) : undefined;
+}
+
 export const missingBrainMessage =
   'OpenAI API key is missing. Set AUTO_NAVIGATOR_OPENAI_API_KEY in the host backend.';
 

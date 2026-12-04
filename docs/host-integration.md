@@ -44,7 +44,13 @@ remain available when automatic sandbox actions are disabled. For flows that dep
 widgets or specific synthetic fixtures, use an authored workflow as a fallback.
 
 `automaticDemo.modes` lets you set `demo`, `explain`, or `combo` by discovered feature name or ID.
-The default `combo` introduces the feature before running it. In a voice call, speak during the
+The default `combo` introduces the feature before running it. In the Navigator dialog, select the
+**Microphone** to dictate a prompt. Select **Finish dictation** to put the transcript in the text
+field for review, then submit it. Use **Microphone input** to select a device for dictation and calls.
+While recording, the input meter shows whether sound is reaching Navigator. Select **Start voice call** (the waveform button) for spoken
+requests and replies. EHR Navigator plays a short greeting before it opens the microphone.
+It detects when you finish speaking, shows **Thinking** while preparing a request, then speaks
+the reply and listens again. Short greetings and thanks also get a spoken reply. In a voice call, speak during the
 demo to pause it. Navigator transcribes the question after the turn, answers, and resumes the
 same walkthrough. The runner uses the existing transcription, reasoning, and narration endpoints.
 
@@ -116,10 +122,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.3.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.6.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.3-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.6-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep

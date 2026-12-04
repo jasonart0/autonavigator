@@ -22,7 +22,7 @@ const intents = [
 ];
 const defaultBrainModel = 'gpt-5.4-mini';
 const decisionToolName = 'propose_navigator_decision';
-const tutorialVoice = 'Address the user directly in a tutorial voice. For optional actions, use wording like "You can click Add Patient." For a required next step, use a direct instruction like "Click Add Patient." Use "you should" for recommendations and "you will" for verified results. Name Navigator when describing what it does. Avoid first-person phrases such as "I’ll click", "I will", "I can", and "I recommend".';
+const tutorialVoice = 'Address the user directly in a friendly, natural tone using the product’s screen and button names. Keep each reply easy to say aloud. Never mention source code, Angular, metadata, APIs, prompts, tools, or how the assistant works. If a feature is unclear, ask one short question in everyday language. For optional actions, say "You can click Add Patient." For a required next step, say "Click Add Patient." Use "you should" for recommendations and "you will" for verified results. Do not claim to have performed actions.';
 
 /** Authenticated, explain-only project discovery and OpenAI routes. */
 export function createNavigatorProjectAssistant(options) {
@@ -360,7 +360,8 @@ export function createNavigatorOpenAI(options = {}) {
       const response = await post('audio/transcriptions', payload, 20_000, signal);
       const result = await response.json();
       await reportUsage('audio/transcriptions', transcriptionModel, result.usage, { audioBytes: audio.size });
-      return boundedText(result?.text, 500);
+      return typeof result?.text === 'string' && !result.text.trim()
+        ? '' : boundedText(result?.text, 500);
     },
   };
 }

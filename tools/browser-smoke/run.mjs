@@ -41,6 +41,7 @@ try {
       '--disable-gpu',
       '--no-first-run',
       '--disable-background-networking',
+      '--autoplay-policy=no-user-gesture-required',
       '--virtual-time-budget=25000',
       '--window-size=1000,720',
       `--user-data-dir=${join(preview, 'profile')}`,

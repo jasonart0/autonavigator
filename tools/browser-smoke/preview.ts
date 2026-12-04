@@ -5,10 +5,27 @@ const output = document.querySelector<HTMLOutputElement>('#results')!;
 const checks: string[] = [];
 const typedRequests: NavigatorBrainRequest[] = [];
 let keyState: 'missing' | 'rejected' | 'accepted' = 'missing';
+let capturedVoiceTurns = 0;
+let spokenReplies = 0;
+let openingGreeting = false;
+let testVoice = false;
 
 window.fetch = async (route, options) => {
   const path = String(route);
-  if (path === '/api/navigator/speech') return new Response(null, { status: 503 });
+  if (path === '/api/navigator/speech') {
+    if (!testVoice) return new Response(null, { status: 503 });
+    if (JSON.parse(String(options?.body)).text === 'Hi! Which feature would you like me to show you?')
+      openingGreeting = true;
+    spokenReplies++;
+    return new Response(new Blob(['fixture narration'], { type: 'audio/mpeg' }));
+  }
+  if (path === '/api/navigator/transcribe') {
+    const clip = options?.body instanceof FormData && options.body.get('audio');
+    if (!(clip instanceof Blob) || !clip.size || clip.type !== 'audio/webm')
+      throw new Error('Expected a non-empty microphone recording in multipart form.');
+    capturedVoiceTurns++;
+    return Response.json({ text: 'Show me Leads' });
+  }
   if (path !== '/api/navigator/explain') throw new Error('Unexpected test endpoint.');
   const input: NavigatorBrainRequest = JSON.parse(String(options?.body));
   if (!input.selectedWorkflow) typedRequests.push(input);
@@ -39,7 +56,7 @@ async function waitFor<T>(read: () => T | null | undefined, description: string)
 }
 
 async function run(): Promise<void> {
-  await mountFixture();
+  await mountFixture(true);
   const root = document.querySelector('auto-navigator')!.shadowRoot!;
   const launcher = root.querySelector<HTMLButtonElement>('.anv-launcher')!;
   const form = document.querySelector<HTMLElement>('#navigator-smoke-lead-form')!;
@@ -215,6 +232,88 @@ async function run(): Promise<void> {
     form.hidden && !saved.hidden && openClicks === 1,
     'the sample save completes only after confirmation',
   );
+
+  testVoice = true;
+  const audio = new AudioContext();
+  await audio.resume();
+  const streams: MediaStream[] = [];
+  Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+    configurable: true,
+    value: async () => {
+      const stream = audio.createMediaStreamDestination().stream;
+      streams.push(stream);
+      return stream;
+    },
+  });
+  Object.defineProperty(window, 'MediaRecorder', {
+    configurable: true,
+    value: class {
+      state = 'inactive';
+      mimeType = 'audio/webm';
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['fixture audio'], { type: this.mimeType }) });
+        this.onstop?.();
+      }
+    },
+  });
+  HTMLMediaElement.prototype.play = function () {
+    queueMicrotask(() => this.dispatchEvent(new Event('ended')));
+    return Promise.resolve();
+  };
+
+  launcher.click();
+  const dictation = await waitFor(
+    () => root.querySelector<HTMLButtonElement>('dialog:modal button[aria-label="Microphone"]'),
+    'dictation control',
+  );
+  const requestCount = typedRequests.length;
+  dictation.click();
+  const finishDictation = await waitFor(
+    () => root.querySelector<HTMLButtonElement>('button[aria-label="Finish voice question"]'),
+    'finish dictation control',
+  );
+  const inputMeter = await waitFor(
+    () => root.querySelector<HTMLMeterElement>('dialog:modal .anv-input-meter'),
+    'live input meter',
+  );
+  check(inputMeter.value === 0, 'input meter shows silence from a silent microphone stream');
+  finishDictation.click();
+  const transcribed = await waitFor(
+    () => root.querySelector<HTMLTextAreaElement>('dialog:modal textarea')?.value === 'Show me Leads',
+    'dictation transcript visible for review',
+  );
+  check(
+    transcribed && capturedVoiceTurns === 1 && typedRequests.length === requestCount,
+    'dictation sends a recording and fills the prompt without submitting',
+  );
+
+  root.querySelector<HTMLButtonElement>('button[aria-label="Start voice call"]')!.click();
+  const finishTurn = await waitFor(
+    () => Array.from(root.querySelectorAll<HTMLButtonElement>('.anv-call-toolbar button'))
+      .find((button) => button.textContent?.trim() === 'Finish speaking'),
+    'voice call listening',
+  );
+  check(openingGreeting && spokenReplies === 1 && capturedVoiceTurns === 1,
+    'voice call plays its opening greeting before accepting the first spoken turn');
+  finishTurn.click();
+  await waitFor(
+    () => capturedVoiceTurns === 2 && spokenReplies === 2 && streams.length === 3 &&
+      root.querySelector('.anv-call-status')?.textContent?.includes('Listening'),
+    'voice call reply and next listening turn',
+  );
+  const endCall = Array.from(root.querySelectorAll<HTMLButtonElement>('.anv-call-toolbar button'))
+    .find((button) => button.textContent?.trim() === 'End call')!;
+  endCall.click();
+  check(
+    typedRequests.length === requestCount + 1 && openClicks === 1 &&
+      streams.every((stream) => stream.getTracks().every((track) => track.readyState === 'ended')),
+    'voice call submits a spoken request, plays its reply, listens again, and releases the mic on hangup',
+  );
+  await audio.close();
   output.dataset.status = 'passed';
   output.textContent = checks.join('\n');
 }

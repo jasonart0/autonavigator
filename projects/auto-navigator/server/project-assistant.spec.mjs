@@ -178,3 +178,31 @@ test('uses the same OpenAI credential for approved narration and transcription',
   assert.deepEqual(await transcript.json(), { text: 'Where is Scheduling?' });
   assert.equal(fetchMock.mock.calls.length, 2);
 });
+
+test('distinguishes silent and unmatched microphone turns without returning captured text', async (context) => {
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project',
+    projectRoot: await project(context),
+    authenticate: () => 'employee',
+    allowFeature: () => true,
+    sanitizeQuestion: () => null,
+    allowTranscription: () => true,
+    openAI: { apiKey: 'fake-navigator-key' },
+  });
+  let text = '';
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ text }));
+  async function record() {
+    const form = new FormData();
+    form.append('audio', new Blob(['synthetic'], { type: 'audio/webm' }), 'question.webm');
+    return assistant.handle(new Request('https://app.test/api/navigator/transcribe', {
+      method: 'POST', body: form,
+    }));
+  }
+  const silent = await record();
+  assert.equal(silent.status, 422);
+  assert.deepEqual(await silent.json(), { code: 'NAVIGATOR_NO_SPEECH' });
+  text = 'Something without a feature name';
+  const unmatched = await record();
+  assert.equal(unmatched.status, 422);
+  assert.deepEqual(await unmatched.json(), { code: 'NAVIGATOR_UNMATCHED_TRANSCRIPT' });
+});

@@ -550,6 +550,22 @@ textarea:focus {
 .anv-call-status {
   flex: 1;
 }
+.anv-input-meter {
+  width: 4rem;
+  align-self: center;
+}
+.anv-input-device {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  margin-top: .65rem;
+  font-size: .8rem;
+}
+.anv-input-device select {
+  min-width: 0;
+  max-width: 70%;
+  font: inherit;
+}
 .anv-call-button {
   white-space: nowrap;
 }

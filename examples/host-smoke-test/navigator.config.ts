@@ -131,13 +131,20 @@ function createNavigatorSmokeBridge(document: Document): NavigatorHostBridge {
   };
 }
 
-export const navigatorProvider = provideAutoNavigator(() => ({
-  applicationName: 'Test App',
-  navigatorName: 'Auto Navigator',
-  placeholder: 'What would you like to do in Test App?',
-  features: { settings: true, leads: true },
-  branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
-  defaultMode: 'demo',
-  hostBridge: createNavigatorSmokeBridge(inject(DOCUMENT)),
-  providers: createNavigatorHttpProviders(),
-}));
+export function provideNavigatorSmoke(voiceInput = false) {
+  return provideAutoNavigator(() => ({
+    applicationName: 'Test App',
+    navigatorName: 'Auto Navigator',
+    placeholder: 'What would you like to do in Test App?',
+    features: { settings: true, leads: true },
+    branding: { primaryColor: '#1C75BC', darkColor: '#1B4060' },
+    defaultMode: 'demo',
+    hostBridge: createNavigatorSmokeBridge(inject(DOCUMENT)),
+    voiceInput,
+    voiceCall: voiceInput,
+    voiceCallGreeting: voiceInput ? 'Hi! Which feature would you like me to show you?' : undefined,
+    providers: createNavigatorHttpProviders({ voiceInput }),
+  }));
+}
+
+export const navigatorProvider = provideNavigatorSmoke();

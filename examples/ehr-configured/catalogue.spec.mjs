@@ -56,6 +56,7 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
       ? [{ right_key: 'patient_edit' }] : []);
   };
   const provider = t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/audio/transcriptions')) return Response.json({ text: 'Thank you!' });
     assert.match(url, /\/audio\/speech$/);
     return new Response('mock audio');
   });
@@ -81,4 +82,17 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
   assert.equal(provider.mock.calls.length, 0);
   assert.equal(await (await send('registration', line)).text(), 'mock audio');
   assert.equal(provider.mock.calls.length, 1);
+  const greeting = 'Hi! Which feature would you like me to show you?';
+  assert.equal((await send(null, greeting)).status, 401);
+  assert.equal(await (await send('viewer', greeting)).text(), 'mock audio');
+  assert.equal((await send('viewer', 'An arbitrary opening line.')).status, 403);
+  assert.equal(provider.mock.calls.length, 2);
+  const form = new FormData();
+  form.append('audio', new Blob(['synthetic'], { type: 'audio/webm' }), 'question.webm');
+  const transcript = await handle(new Request('https://localhost:4361/api/navigator/transcribe', {
+    method: 'POST', headers: { Authorization: 'Bearer viewer' }, body: form,
+  }));
+  assert.deepEqual(await transcript.json(), { text: 'thank you' });
+  assert.equal(await (await send('viewer', 'You’re welcome! What else would you like to see?')).text(), 'mock audio');
+  assert.equal(provider.mock.calls.length, 4);
 });

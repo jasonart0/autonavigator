@@ -177,10 +177,13 @@ export function createProjectAssistant(options, openAI) {
           if (!(recording instanceof Blob) || !recording.size || recording.size > 4 * 1024 * 1024)
             return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
           const transcript = await openAI().transcribe(recording, signal);
-          const safe = await sanitizeQuestion(transcript, caller, signal);
+          if (!transcript) return reply({ code: 'NAVIGATOR_NO_SPEECH' }, 422);
+          if (privateQuestion.test(transcript))
+            return reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
+          const safe = await sanitizeQuestion(transcript, caller, signal, 'transcribe');
           return typeof safe === 'string' && safe.trim() && !privateQuestion.test(safe)
             ? reply({ text: safe.trim().slice(0, 500) })
-            : reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
+            : reply({ code: 'NAVIGATOR_UNMATCHED_TRANSCRIPT' }, 422);
         }
 
         if (!/^application\/json(?:\s*;|$)/i.test(contentType))
@@ -235,7 +238,7 @@ export function createProjectAssistant(options, openAI) {
         const decision = await openAI().explain({
           request: approved.trim(),
           applicationName,
-          applicationDescription: 'This trainer uses static project metadata. Explain only evidenced functionality. Live workflow steps and user data are unavailable.',
+          applicationDescription: 'Help users learn how to use the app. Base your answers on the supplied product information.',
           catalogueVersion: knowledge.version,
           mode: 'guide',
           context: {},
