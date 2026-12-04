@@ -169,6 +169,15 @@
                 <button type="button" (click)="prompt.set('What is ' + feature.label + '?')">
                   Ask about {{ feature.label }}
                 </button>
+                @if (feature.tutorialId; as tutorialId) {
+                  <button
+                    class="anv-primary"
+                    type="button"
+                    (click)="startWorkflow(feature.id, tutorialId, 'demo')"
+                  >
+                    Run tutorial demo
+                  </button>
+                }
                 @for (workflow of feature.workflows; track workflow.id) {
                   <details class="anv-workflow-details">
                     <summary>{{ workflow.label }}</summary>

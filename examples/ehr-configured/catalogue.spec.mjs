@@ -7,9 +7,24 @@ import oldPatient from '../ehr-project-discovery/patient-demo.json' with { type:
 import demos from './demos.config.json' with { type: 'json' };
 import explainers from './explainers.config.json' with { type: 'json' };
 import combos from './combos.config.json' with { type: 'json' };
+import packaged from '../../projects/auto-navigator/src/lib/ehr-catalogue.json' with { type: 'json' };
 
 const catalogue = { demos, explainers, combos };
 const narration = createConfiguredNarration(catalogue, 'Maximus EHR');
+
+test('recognizes full module requests and approves all packaged module tutorial narration', () => {
+  const moduleNarration = createConfiguredNarration(packaged, 'Maximus EHR');
+  assert.equal(moduleNarration.findQuestion('Show me the full Scheduler module from start to finish').name, 'Scheduler');
+  const overviews = demos.filter(({ steps }) => steps[1]?.id === 'explain');
+  assert.equal(overviews.length, 17);
+  for (const { id } of overviews) {
+    const tutorial = packaged.demos.find((demo) => demo.id === id);
+    assert.ok(tutorial.steps.length >= 3, id);
+    for (const line of [tutorial.result, ...tutorial.steps.map(({ instruction }) => instruction)]) {
+      assert.equal(moduleNarration.approve(line, () => false), true, id);
+    }
+  }
+});
 
 test('preserves every EHR demo and authorizes its configured narration', () => {
   assert.deepEqual(demos.map(({ id }) => id), [oldPatient.featureId, ...oldModules.map(({ id }) => 'ehr-module-' + id)]);

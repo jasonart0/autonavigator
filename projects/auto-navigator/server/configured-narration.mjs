@@ -1,9 +1,9 @@
 const normalize = (value) => value.normalize('NFKC').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   .replace(/^(?:please |can you |could you )+/, '')
-  .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |explain and demo |(?:just |only )?explain |demonstrate |demo |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
-  .trim().replace(/^(?:the |a demo of )+/, '')
-  .replace(/(?: works?| module| tab| ka demo| demo| dikhao| explain karo| please)+$/, '');
+  .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |give me |explain and demo |(?:just |only )?explain |demonstrate |demo |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
+  .trim().replace(/^(?:(?:the|full|complete) |(?:a )?(?:demo|tutorial|walkthrough) (?:of|for) )+/, '')
+  .replace(/(?: works?| feature| module| tab| ka demo| demo| tutorial| walkthrough| dikhao| explain karo| from start to finish| start to end| end to end| without (?:a )?demo| please)+$/, '');
 
 /** Resolve developer-authored help phrases and speech without trusting client-provided text. */
 export function createConfiguredNarration({ demos = [], explainers = [], combos = [] }, applicationName) {

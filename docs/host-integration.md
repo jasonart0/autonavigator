@@ -6,7 +6,21 @@ Install the package for your Angular version using the commands below. Copy `nav
 and `navigator.component.ts` from [the automatic EHR example](../examples/ehr-automatic) into
 `src/app/navigator`. In the standalone header, import `EhrNavigatorComponent` from that folder,
 add it to `imports`, and mount `<ehr-navigator />` once. Use that wrapper in place of any previous
-Navigator wrapper. The three authored JSON lists are optional for the local runner.
+Navigator wrapper. If your wrapper uses `createDiscoveredNavigator`, replace its config with the
+example's `createEhrNavigator` config to enable the packaged tutorials. Leave the three authored
+JSON lists out of the host when using the packaged catalogue, so the server uses the same narration.
+
+Click **EHR Navigator**, expand **Browse app features**, and choose **Run tutorial demo** under a
+feature such as **Scheduler**. The button is available for a verified walkthrough when the module
+tab is visible and any required session permissions are present. You can also type a request such
+as “Show me the full Scheduler module from start to finish.” A module tutorial opens the tab,
+introduces the workspace, and walks through the approved controls before announcing completion.
+Scheduler demonstrates the calendar, search field, and Patient Appointments. The separate
+**New Appointment** tutorial opens a blank form for users with the required permission.
+The packaged walkthroughs open approved views
+or blank forms. They do not enter or submit records. AI Scribe's sample tutorial requires a host
+preview integration. Other discoverable features can use the sandbox demo below if Navigator can
+verify a matching action.
 
 Use `src/app/navigator/.env` as the third file, or point `AUTO_NAVIGATOR_ENV_FILE` at your existing
 private backend env file. Keep it out of source control and the browser asset list. Reuse the
@@ -102,10 +116,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.3.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.0-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.3-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep

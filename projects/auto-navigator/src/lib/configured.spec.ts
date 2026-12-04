@@ -1,5 +1,7 @@
-import { createConfiguredNavigator, type NavigatorActionContext, type NavigatorConfiguredDemo } from '../public-api';
+import { createConfiguredNavigator, createEhrNavigator, type NavigatorActionContext, type NavigatorConfiguredDemo } from '../public-api';
 import { verifiedPresentationDemo } from './policy';
+import { buildRequestContext } from './feature-discovery';
+import { runWalkthrough } from './walkthrough';
 
 const sample: NavigatorConfiguredDemo = {
   id: 'new-record',
@@ -92,6 +94,67 @@ it('waits for a real destination and rejects forged and newly unauthorized actio
   deny();
   expect(hostBridge.getControl(action.controlId)).toBeNull();
   await expect(hostBridge.execute!(action, signal)).rejects.toThrow('Unapproved');
+});
+
+it('offers direct tutorial actions only for verified, available configured demos', async () => {
+  const config = setup();
+  const { signal } = new AbortController();
+  const context = async () => buildRequestContext(
+    await config.hostBridge.loadKnowledge(signal), config, () => null,
+  );
+  expect((await context()).features.map(({ id, tutorialId }) => [id, tutorialId])).toEqual([
+    ['standalone', 'demo-standalone'],
+    ['help', undefined],
+    ['record-combo', 'demo-record-combo'],
+  ]);
+  config.deny();
+  expect((await context()).features.map(({ id }) => id)).toEqual(['help']);
+});
+
+it('runs the requested Scheduler module from its unopened tab through the closing step', async () => {
+  document.body.innerHTML = `
+    <nav-main><div class="main-left-nav"><ul><li>
+      <a role="tab" aria-controls="scheduler-panel" aria-selected="false"><span>Scheduler</span></a>
+    </li></ul></div></nav-main>
+    <div id="scheduler-panel"><scheduler-main></scheduler-main></div>
+  `;
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+  const tab = document.querySelector('[role="tab"]')!;
+  const panel = document.querySelector('scheduler-main')!;
+  const open = vi.fn(() => {
+    tab.setAttribute('aria-selected', 'true');
+    panel.innerHTML = `<ngb-datepicker formControlName="datePicker"></ngb-datepicker>
+      <input id="txtFindPatient"><button type="button">Patient Appointments</button>`;
+  });
+  tab.addEventListener('click', open);
+  const { hostBridge: host, providers } = createEhrNavigator({
+    document, applicationName: 'Maximus EHR', isAuthenticated: () => true, discover: false,
+  });
+  const { signal } = new AbortController();
+  const knowledge = () => host.loadKnowledge(signal);
+  const approved = await knowledge();
+  const brain = providers!.brain!;
+  const decision = await brain.explain({
+    request: 'Show me the full Scheduler module from start to finish',
+    mode: 'guide', applicationName: 'Maximus EHR', context: {}, features: [],
+  }, signal);
+  expect(decision.featureId).toBe('ehr-module-scheduler');
+  const feature = approved.features.find(({ id }) => id === decision.featureId)!;
+  const workflow = verifiedPresentationDemo(approved, host, feature)!;
+  const presented: string[] = [];
+  const say = vi.fn(async (_text: string) => {});
+  await runWalkthrough({
+    id: 'scheduler', mode: 'demo', presentationDemo: true, signal, host, document, knowledge,
+    whenReady: (operation) => Promise.resolve(operation()),
+    control: ({ controlId }) => host.getControl(controlId),
+    presentStep: ({ id }) => presented.push(id),
+    clearStep: () => {}, confirm: async () => false, stop: () => {},
+    canAcceptInput: () => true, say, setPhase: () => {}, reportObservationFailure: () => {},
+  }, feature, workflow);
+  expect(open).toHaveBeenCalledOnce();
+  expect(presented).toEqual(['open', 'explain', 'date', 'patient-search', 'appointment-report']);
+  expect(panel.querySelector('input')!.value).toBe('');
+  expect(say).toHaveBeenLastCalledWith('The Scheduler tutorial is complete.', true);
 });
 
 it('never auto-clicks a native submit control even when it is listed in a demo', async () => {

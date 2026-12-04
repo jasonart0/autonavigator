@@ -6,7 +6,7 @@ import type {
   NavigatorLocation,
   NavigatorStep,
 } from './contracts';
-import { approvedFeatures, registered, safeText, verifiedWorkflow } from './policy';
+import { approvedFeatures, registered, safeText, verifiedPresentationDemo, verifiedWorkflow } from './policy';
 
 export interface RequestOption {
   id: string;
@@ -38,6 +38,7 @@ interface WorkflowPreview extends RequestOption {
 interface FeaturePreview extends RequestOption {
   description?: string;
   benefit?: string;
+  tutorialId?: string;
   workflows: WorkflowPreview[];
 }
 
@@ -83,6 +84,8 @@ export function buildRequestContext(
       label,
       description: safeText(feature.description),
       benefit: safeText(feature.benefit),
+      tutorialId: config.presentation?.demoOnExplain
+        ? verifiedPresentationDemo(knowledge, host, feature)?.id : undefined,
       workflows,
     });
     const location = feature.location;

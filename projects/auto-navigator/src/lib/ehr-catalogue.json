@@ -95,7 +95,7 @@
         "home",
         "dashboard"
       ],
-      "result": "The Home tab is open.",
+      "result": "The Dashboard tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -126,7 +126,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": ".dashboardCards",
             "scope": "workspace"
           }
         },
@@ -136,6 +136,15 @@
           "instruction": "Use the dashboard to review the practice overview before opening a work area.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Dashboard cards",
+          "instruction": "Review the dashboard cards for the work queues and counts available to your account.",
+          "target": {
+            "selector": ".dashboardCards",
             "scope": "workspace"
           }
         }
@@ -151,7 +160,7 @@
         "appointment calendar",
         "scheduling"
       ],
-      "result": "The Scheduler tab is open.",
+      "result": "The Scheduler tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -182,7 +191,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "ngb-datepicker[formcontrolname=\"datePicker\"]",
             "scope": "workspace"
           }
         },
@@ -192,6 +201,34 @@
           "instruction": "Use the calendar and its schedule controls to view appointments for the selected date and provider.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "date",
+          "label": "Schedule date",
+          "instruction": "Use this calendar to choose which date is shown in Scheduler.",
+          "target": {
+            "selector": "ngb-datepicker[formcontrolname=\"datePicker\"]",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "patient-search",
+          "label": "Scheduler search",
+          "instruction": "Use this search field to find a patient in the schedule. The demo leaves the field blank.",
+          "target": {
+            "selector": "#txtFindPatient",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "appointment-report",
+          "label": "Patient Appointments",
+          "instruction": "Patient Appointments is where you can review the appointment report.",
+          "target": {
+            "selector": "button[type=\"button\"]",
+            "text": "Patient Appointments",
             "scope": "workspace"
           }
         }
@@ -209,7 +246,7 @@
         "search patient",
         "patients"
       ],
-      "result": "The Find/Open Patient tab is open.",
+      "result": "The Patient Search tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -240,7 +277,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "#ctrlPatientSearch",
             "scope": "workspace"
           }
         },
@@ -250,6 +287,15 @@
           "instruction": "Use Find Patient to enter search criteria and review matching results. Open a matching patient only after you verify the record.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Patient search field",
+          "instruction": "Enter the search criteria here. Verify the result before opening a patient record.",
+          "target": {
+            "selector": "#ctrlPatientSearch",
             "scope": "workspace"
           }
         }
@@ -265,7 +311,7 @@
         "messages",
         "message center"
       ],
-      "result": "The Internal Messages tab is open.",
+      "result": "The Internal Messages tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -296,7 +342,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "a.msg-rail-item[title=\"Inbox\"]",
             "scope": "workspace"
           }
         },
@@ -306,6 +352,33 @@
           "instruction": "Use this area to review internal messages and switch between the folders available to your account.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Inbox",
+          "instruction": "Select Inbox when you want to review incoming internal messages.",
+          "target": {
+            "selector": "a.msg-rail-item[title=\"Inbox\"]",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Drafts",
+          "instruction": "Drafts is where you can return to unfinished messages.",
+          "target": {
+            "selector": "a.msg-rail-item[title=\"Drafts\"]",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-2",
+          "label": "Sent",
+          "instruction": "Use Sent to review messages you have already sent.",
+          "target": {
+            "selector": "a.msg-rail-item[title=\"Sent\"]",
             "scope": "workspace"
           }
         }
@@ -321,7 +394,7 @@
         "lab orders",
         "labs"
       ],
-      "result": "The Lab Order Search tab is open.",
+      "result": "The Lab Order Search tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -352,8 +425,9 @@
             }
           },
           "opens": {
-            "selector": ":scope",
-            "scope": "workspace"
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Order Search"
           }
         },
         {
@@ -362,6 +436,47 @@
           "instruction": "Use Lab Order Search to enter search criteria and review the orders returned by the search.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Order Search",
+          "instruction": "Select Order Search to work with lab orders.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Order Search"
+          },
+          "opens": {
+            "selector": "patient-lab-order-search #drptestcategory",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Test Category",
+          "instruction": "Use Test Category to narrow the search to a type of test.",
+          "target": {
+            "selector": "patient-lab-order-search #drptestcategory",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-2",
+          "label": "Status",
+          "instruction": "Choose a status to filter orders by where they are in the workflow.",
+          "target": {
+            "selector": "patient-lab-order-search #drpStatus",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-3",
+          "label": "Order Date",
+          "instruction": "Set an Order Date range before running your search.",
+          "target": {
+            "selector": "patient-lab-order-search input[name=\"txtDateFrom\"]",
             "scope": "workspace"
           }
         }
@@ -376,7 +491,7 @@
         "patient letters",
         "letters"
       ],
-      "result": "The Patient Letters tab is open.",
+      "result": "The Patient Letters tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -407,7 +522,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "#mainPatientSearch",
             "scope": "workspace"
           }
         },
@@ -417,6 +532,24 @@
           "instruction": "Use Patient Letters to review letters and find the letter tools available to your role.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Patient search",
+          "instruction": "Use the patient search field to narrow the list to the right patient.",
+          "target": {
+            "selector": "#mainPatientSearch",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "From date",
+          "instruction": "Use the date range to narrow the results before selecting a letter.",
+          "target": {
+            "selector": "input[name=\"mainFromDate\"]",
             "scope": "workspace"
           }
         }
@@ -431,7 +564,7 @@
         "reports",
         "reporting"
       ],
-      "result": "The Reports tab is open.",
+      "result": "The Reports tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -462,8 +595,9 @@
             }
           },
           "opens": {
-            "selector": ":scope",
-            "scope": "workspace"
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Appointment Report"
           }
         },
         {
@@ -472,6 +606,29 @@
           "instruction": "Choose a report from this area and review its filters before running it.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Appointment Report",
+          "instruction": "Select Appointment Report in the report list.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Appointment Report"
+          },
+          "opens": {
+            "selector": "rpt-appointments",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Appointment Report workspace",
+          "instruction": "Review the report filters and choose the dates and options you need before running it.",
+          "target": {
+            "selector": "rpt-appointments",
             "scope": "workspace"
           }
         }
@@ -488,7 +645,7 @@
         "administration",
         "settings"
       ],
-      "result": "The Admin Setting tab is open.",
+      "result": "The Admin Settings tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -519,8 +676,9 @@
             }
           },
           "opens": {
-            "selector": ":scope",
-            "scope": "workspace"
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Setup"
           }
         },
         {
@@ -530,6 +688,26 @@
           "target": {
             "selector": ":scope",
             "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Setup",
+          "instruction": "Select Setup to see the practice configuration sections.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Setup"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "User Settings",
+          "instruction": "User Settings is the adjacent tab for user-level configuration.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "User Settings"
           }
         }
       ]
@@ -543,7 +721,7 @@
         "user admin",
         "user administration"
       ],
-      "result": "The User Admin tab is open.",
+      "result": "The User Administration tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -574,7 +752,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": ".reports-sidebar-menu",
             "scope": "workspace"
           }
         },
@@ -584,6 +762,15 @@
           "instruction": "Use User Admin to find the user-management sections available to your role.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Assigned sections",
+          "instruction": "Pick the administration section assigned to your role from this list.",
+          "target": {
+            "selector": ".reports-sidebar-menu",
             "scope": "workspace"
           }
         }
@@ -599,7 +786,7 @@
         "fax send receive",
         "fax send and receive"
       ],
-      "result": "The Fax Send/Receive tab is open.",
+      "result": "The Fax tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -630,8 +817,9 @@
             }
           },
           "opens": {
-            "selector": ":scope",
-            "scope": "workspace"
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Received Faxes"
           }
         },
         {
@@ -640,6 +828,29 @@
           "instruction": "Use this area to review incoming and outgoing fax queues.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Received Faxes",
+          "instruction": "Select Received Faxes to see the incoming queue.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Received Faxes"
+          },
+          "opens": {
+            "selector": "fax-received",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Received fax queue",
+          "instruction": "Review the incoming queue here before opening any fax.",
+          "target": {
+            "selector": "fax-received",
             "scope": "workspace"
           }
         }
@@ -653,7 +864,7 @@
       "aliases": [
         "billing"
       ],
-      "result": "The Billing tab is open.",
+      "result": "The Billing tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -684,8 +895,9 @@
             }
           },
           "opens": {
-            "selector": ":scope",
-            "scope": "workspace"
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Claim Status"
           }
         },
         {
@@ -695,6 +907,26 @@
           "target": {
             "selector": ":scope",
             "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Claim Status",
+          "instruction": "Use Claim Status to find the status of claims.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Claim Status"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Claims",
+          "instruction": "Use the Claims tab to return to the claims workspace.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Claims"
           }
         }
       ]
@@ -709,7 +941,7 @@
         "telehealth",
         "call manager"
       ],
-      "result": "The Televisit tab is open.",
+      "result": "The Televisit tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -740,7 +972,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": ".iframe-container",
             "scope": "workspace"
           }
         },
@@ -750,6 +982,15 @@
           "instruction": "Use Televisit to review the waiting room and call controls. Opening this tab does not start a call.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Televisit workspace",
+          "instruction": "The embedded workspace contains the waiting room. Review it here before choosing any call action.",
+          "target": {
+            "selector": ".iframe-container",
             "scope": "workspace"
           }
         }
@@ -765,7 +1006,7 @@
         "point click care",
         "pcc"
       ],
-      "result": "The PointClickCare tab is open.",
+      "result": "The PointClickCare tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -796,7 +1037,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "select.pcc-int-facility-select",
             "scope": "workspace"
           }
         },
@@ -806,6 +1047,24 @@
           "instruction": "Use this workspace to find the PointClickCare integration tools enabled for your practice.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Facility selector",
+          "instruction": "Select the facility you want to review.",
+          "target": {
+            "selector": "select.pcc-int-facility-select",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Search field",
+          "instruction": "Use the search field to narrow the visible list.",
+          "target": {
+            "selector": "input.pcc-int-search-input",
             "scope": "workspace"
           }
         }
@@ -820,7 +1079,7 @@
         "care mgmt",
         "care management"
       ],
-      "result": "The Care Mgmt tab is open.",
+      "result": "The Care Management tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -851,7 +1110,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "input[aria-label=\"Submitted from\"]",
             "scope": "workspace"
           }
         },
@@ -861,6 +1120,24 @@
           "instruction": "Use this workspace to browse the care management tools available to your practice.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Submitted from",
+          "instruction": "Choose the beginning of the submission date range.",
+          "target": {
+            "selector": "input[aria-label=\"Submitted from\"]",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Submitted to",
+          "instruction": "Choose the end of the range to narrow the list.",
+          "target": {
+            "selector": "input[aria-label=\"Submitted to\"]",
             "scope": "workspace"
           }
         }
@@ -875,7 +1152,7 @@
         "support tickets",
         "support ticket"
       ],
-      "result": "The Support Tickets tab is open.",
+      "result": "The Support Tickets tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -906,7 +1183,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "input[placeholder=\"Search requests\"]",
             "scope": "workspace"
           }
         },
@@ -916,6 +1193,33 @@
           "instruction": "Use Support Tickets to review support requests and their status.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Search requests",
+          "instruction": "Enter a search term to narrow the list of requests.",
+          "target": {
+            "selector": "input[placeholder=\"Search requests\"]",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Status",
+          "instruction": "Choose a status to filter the list further.",
+          "target": {
+            "selector": "select[aria-label=\"Status\"]",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-2",
+          "label": "Request type",
+          "instruction": "Use Request type to narrow the list to the kind of request you want.",
+          "target": {
+            "selector": "select[aria-label=\"Request type\"]",
             "scope": "workspace"
           }
         }
@@ -930,7 +1234,7 @@
         "log",
         "activity log"
       ],
-      "result": "The Log tab is open.",
+      "result": "The Log tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -961,8 +1265,9 @@
             }
           },
           "opens": {
-            "selector": ":scope",
-            "scope": "workspace"
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Login Log"
           }
         },
         {
@@ -972,6 +1277,26 @@
           "target": {
             "selector": ":scope",
             "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Login Log",
+          "instruction": "Use Login Log to find sign-in activity.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Login Log"
+          }
+        },
+        {
+          "id": "detail-1",
+          "label": "Audit Log",
+          "instruction": "Audit Log is the separate tab for audit activity.",
+          "target": {
+            "selector": "a[role=\"tab\"]:not([aria-disabled=\"true\"])",
+            "scope": "workspace",
+            "text": "Audit Log"
           }
         }
       ]
@@ -985,7 +1310,7 @@
         "help",
         "help bot"
       ],
-      "result": "The Help tab is open.",
+      "result": "The Help tutorial is complete.",
       "availableWhen": {
         "selector": "nav-main .main-left-nav > ul > li > a[role=\"tab\"]:not([aria-disabled=\"true\"])",
         "contains": {
@@ -1016,7 +1341,7 @@
             }
           },
           "opens": {
-            "selector": ":scope",
+            "selector": "#chat-input",
             "scope": "workspace"
           }
         },
@@ -1026,6 +1351,15 @@
           "instruction": "Use the Help area to find the assistance tools enabled for your practice.",
           "target": {
             "selector": ":scope",
+            "scope": "workspace"
+          }
+        },
+        {
+          "id": "detail-0",
+          "label": "Help question field",
+          "instruction": "Type a product question here and review it before you send it.",
+          "target": {
+            "selector": "#chat-input",
             "scope": "workspace"
           }
         }

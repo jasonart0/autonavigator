@@ -10,10 +10,10 @@ machine, copy it to that machine and use its local path.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.3.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.0-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.3-ng19.0.tgz"
 ```
 
 If your Node backend has a separate package manifest, install the same tarball there too.

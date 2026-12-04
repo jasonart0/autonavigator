@@ -1,5 +1,6 @@
+import { DOCUMENT } from '@angular/common';
 import { inject } from '@angular/core';
-import { createDiscoveredNavigator, provideAutoNavigator } from 'auto-navigator';
+import { createEhrNavigator, provideAutoNavigator } from 'auto-navigator';
 import { AuthService } from '../authentication/auth-service';
 import { LOOKUP_LIST } from '../providers/lookupList.module';
 
@@ -10,12 +11,21 @@ export const navigatorProvider = provideAutoNavigator(() => {
     !state.isAdminPanelView && !state.isSwitchPractice && !state.appStatus.isEhrLocked &&
     !state.appStatus.isSessionExpired && !state.appStatus.isMaintenanceMode;
 
-  return createDiscoveredNavigator({
+  return createEhrNavigator({
+    document: inject(DOCUMENT),
     applicationName: 'Maximus EHR',
     navigatorName: 'EHR Navigator',
     launcherLabel: 'EHR Navigator',
-    endpoint: '/api/navigator',
+    apiEndpoint: '/api/navigator',
+    placeholder: 'Ask for a tutorial, for example: Show me the Scheduler.',
+    submitLabel: 'Show me',
     isAuthenticated,
+    hasPermission: (permission) => {
+      if (permission === 'patient_edit') return state.UserRights?.patient_edit === true;
+      if (permission === 'scheduler_edit') return state.UserRights?.scheduler_edit === true;
+      return permission === 'ai_assistant' &&
+        state.isAICopilotEnabled === true && state.UserRights?.ai_assistant === true;
+    },
     automaticDemo: {
       sandboxOrigin: 'https://localhost:4361',
       isAuthorized: isAuthenticated,
