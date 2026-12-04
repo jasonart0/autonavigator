@@ -789,3 +789,9 @@ textarea:focus {
 .anv-topic-actions {
   flex-wrap: wrap;
 }
+:host([data-anv-clean-capture]) .anv-launcher,
+:host([data-anv-clean-capture]) .anv-toolbar,
+:host([data-anv-clean-capture]) .anv-caption form,
+:host([data-anv-clean-capture]) .anv-caption > button {
+  display: none;
+}

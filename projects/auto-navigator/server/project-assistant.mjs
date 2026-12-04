@@ -209,6 +209,8 @@ export function createProjectAssistant(options, openAI) {
             input.selectedWorkflow != null)
           return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
         const approved = await sanitizeQuestion(input.request, caller, signal);
+        if (route === 'explain' && approved === undefined && !privateQuestion.test(input.request))
+          return reply({ intent: 'unsupported', explanation: 'I could not find that feature.' });
         if (typeof approved !== 'string' || !approved.trim() || approved.length > 500 ||
             privateQuestion.test(approved))
           return reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);

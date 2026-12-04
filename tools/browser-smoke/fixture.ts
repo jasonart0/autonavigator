@@ -8,6 +8,6 @@ import header from '../../examples/host-smoke-test/navigator-header.fragment.htm
 @Component({ selector: 'browser-smoke', imports: [AutoNavigatorComponent], template: header })
 class SmokeHost {}
 
-export function mountFixture(voiceInput = false) {
-  return bootstrapApplication(SmokeHost, { providers: [provideNavigatorSmoke(voiceInput)] });
+export function mountFixture(voiceInput = false, recordingTarget?: string) {
+  return bootstrapApplication(SmokeHost, { providers: [provideNavigatorSmoke(voiceInput, recordingTarget)] });
 }

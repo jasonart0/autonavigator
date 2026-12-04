@@ -5,6 +5,7 @@ interface Capture {
   recorder?: MediaRecorder;
   timer?: ReturnType<typeof setTimeout>;
   clearHandle?: () => void;
+  clearCleanCapture?: () => void;
   narration?: RecordingNarration;
 }
 
@@ -17,7 +18,16 @@ type TabCaptureOptions = DisplayMediaStreamOptions & {
   monitorTypeSurfaces: 'exclude';
   surfaceSwitching: 'exclude';
 };
-type CapturedTabTrack = MediaStreamTrack & { getCaptureHandle?: () => { handle: string } | null };
+type CapturedTabTrack = MediaStreamTrack & {
+  getCaptureHandle?: () => { handle: string } | null;
+  restrictTo?: (target: object) => Promise<void>;
+};
+type ElementCapture = { fromElement(element: Element): Promise<object> };
+
+interface CleanCapture {
+  target: HTMLElement | null;
+  navigator: HTMLElement;
+}
 
 const maxDurationMs = 10 * 60_000;
 
@@ -70,12 +80,23 @@ export class NavigatorScreenRecording {
       typeof globalThis.crypto?.randomUUID === 'function';
   }
 
-  async start(withNarration = false): Promise<void> {
+  async start(withNarration = false, clean?: CleanCapture): Promise<void> {
     if (this.capture || this.file() || !this.supported) return;
+    const elementCapture = (globalThis as typeof globalThis & { RestrictionTarget?: ElementCapture }).RestrictionTarget;
+    if (clean && !elementCapture) {
+      this.notice.set('This browser cannot record without the Navigator controls.');
+      return;
+    }
+    const target = clean?.target;
+    if (clean && (!target?.isConnected || target.contains(target.ownerDocument.body))) {
+      this.notice.set('The area to record is unavailable.');
+      return;
+    }
     const capture: Capture = (this.capture = {});
     this.notice.set('');
     this.state.set('requesting');
     let selecting = true;
+    let restricting = false;
     try {
       const media = navigator.mediaDevices as TabCaptureDevices;
       const handle = crypto.randomUUID();
@@ -106,6 +127,18 @@ export class NavigatorScreenRecording {
         this.clearCapture();
         this.notice.set('Only this app tab can be recorded. Confirm this tab in the browser prompt.');
         return;
+      }
+      if (clean && target && elementCapture) {
+        restricting = true;
+        const track = tracks[0];
+        if (!track.restrictTo) throw new Error('Element capture is unavailable.');
+        capture.clearCleanCapture = prepareCleanCapture(target, clean.navigator, () => this.finish());
+        const restriction = await elementCapture.fromElement(target);
+        if (this.capture !== capture) return;
+        await track.restrictTo(restriction);
+        if (this.capture !== capture) return;
+        if (track.readyState !== 'live' || !isCurrentTab(track)) throw new Error('The shared tab changed.');
+        restricting = false;
       }
       stream.getAudioTracks().forEach((track) => {
         stream.removeTrack(track);
@@ -156,7 +189,8 @@ export class NavigatorScreenRecording {
       this.clearCapture();
       this.notice.set(selecting && (error as DOMException)?.name === 'NotAllowedError'
         ? 'Screen sharing was canceled or denied.'
-        : 'Screen recording could not start.');
+        : restricting ? 'This tab could not be recorded without the Navigator controls.'
+          : 'Screen recording could not start.');
     }
   }
 
@@ -203,8 +237,39 @@ export class NavigatorScreenRecording {
     }
     capture.stream?.getTracks().forEach((track) => track.stop());
     capture.narration?.finish();
+    capture.clearCleanCapture?.();
     const clearHandle = capture.clearHandle;
     capture.clearHandle = undefined;
     clearHandle?.();
   }
+}
+
+function prepareCleanCapture(target: HTMLElement, navigator: HTMLElement, finish: () => void): () => void {
+  const document = target.ownerDocument;
+  const previousFocus = document.activeElement === navigator ? navigator.shadowRoot?.activeElement : document.activeElement;
+  const previousIsolation = target.style.getPropertyValue('isolation');
+  const previousPriority = target.style.getPropertyPriority('isolation');
+  const holder = document.createElement('div');
+  holder.setAttribute('data-auto-navigator', '');
+  holder.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Stop recording';
+  button.style.cssText = 'font:600 14px system-ui;padding:10px 14px;color:white;background:#a72032;border:1px solid white;border-radius:8px;cursor:pointer';
+  button.addEventListener('click', finish);
+  holder.attachShadow({ mode: 'open' }).append(button);
+  target.style.setProperty('isolation', 'isolate', 'important');
+  navigator.setAttribute('data-anv-clean-capture', '');
+  document.body.append(holder);
+  return () => {
+    const restoreFocus = document.activeElement === holder;
+    holder.remove();
+    navigator.removeAttribute('data-anv-clean-capture');
+    if (target.style.getPropertyValue('isolation') === 'isolate' &&
+        target.style.getPropertyPriority('isolation') === 'important') {
+      if (previousIsolation) target.style.setProperty('isolation', previousIsolation, previousPriority);
+      else target.style.removeProperty('isolation');
+    }
+    if (restoreFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+  };
 }

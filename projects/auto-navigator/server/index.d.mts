@@ -85,7 +85,7 @@ export interface NavigatorProjectAssistantOptions<Caller> {
   ): boolean | Promise<boolean>;
   sanitizeQuestion(
     text: string, caller: Caller, signal: AbortSignal, kind?: 'transcribe',
-  ): string | null | Promise<string | null>;
+  ): string | null | undefined | Promise<string | null | undefined>;
   approveNarration?(text: string, caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
   allowTranscription?(caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
   /** Authorize automated UI actions only against an independently isolated sandbox. */

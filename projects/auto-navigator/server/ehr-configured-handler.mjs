@@ -91,7 +91,7 @@ export function createEhrNavigatorHandler({
       const entries = (await load(caller, signal)).features;
       const feature = [...entries].sort((a, b) => b.name.length - a.name.length)
         .find(({ name }) => words.includes(' ' + normalize(name) + ' '));
-      if (!feature) return null;
+      if (!feature) return undefined;
       // Forward an approved label and an intent, never the original clinical free text.
       if (/\bwhere\b/.test(words)) return `Where is ${feature.name}?`;
       if (/\bhow\b/.test(words)) return `How does ${feature.name} work?`;

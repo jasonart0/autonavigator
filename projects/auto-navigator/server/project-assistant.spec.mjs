@@ -89,7 +89,7 @@ test('blocks private questions, workflow selection and unapproved speech before 
     projectRoot: await project(context),
     authenticate: () => 'employee',
     allowFeature: () => true,
-    sanitizeQuestion: (question) => question,
+    sanitizeQuestion: (question) => question === 'Show me the internal queue' ? undefined : question,
     approveNarration: () => false,
     openAI: { apiKey: 'fake-openai-test-key' },
   });
@@ -100,6 +100,9 @@ test('blocks private questions, workflow selection and unapproved speech before 
     request: 'Patient name: Synthetic Example',
   }));
   assert.equal((await privateQuestion.json()).code, 'NAVIGATOR_PRIVATE_QUESTION');
+  const unknown = await assistant.handle(makeRequest('explain', { request: 'Show me the internal queue' }));
+  assert.equal(unknown.status, 200);
+  assert.equal((await unknown.json()).intent, 'unsupported');
   const workflow = await assistant.handle(makeRequest('explain', {
     request: 'Start workflow',
     selectedWorkflow: { featureId: 'billing', workflowId: 'save' },

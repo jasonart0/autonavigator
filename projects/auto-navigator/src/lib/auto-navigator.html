@@ -147,6 +147,11 @@
       @if (notice()) {
         <p class="anv-notice" role="status">{{ notice() }}</p>
       }
+      @if (screenGuideAvailable()) {
+        <div class="anv-actions">
+          <button type="button" (click)="offerScreenGuide()">Guide me on this screen</button>
+        </div>
+      }
       @if ((hasMicrophone() || canCall()) && microphone.devices().length) {
         <label class="anv-input-device">
           Microphone input
@@ -266,6 +271,16 @@
   </button>
 </ng-template>
 
+@if (screenGuidePending()) {
+  <section class="anv-toolbar anv-call-toolbar" aria-label="Screen guide setup">
+    <span class="anv-call-status" role="status">
+      {{ screenGuideMessage() }} Open the feature you want to see, then choose Continue.
+    </span>
+    <button type="button" class="anv-call-button" (click)="startScreenGuide()">Continue</button>
+    <button type="button" class="anv-call-button" (click)="close()">Cancel</button>
+  </section>
+}
+
 @if (voiceCall() && !session() && !modal()) {
   <section anvToolbarDrag [(position)]="toolbarPosition"
     class="anv-toolbar anv-call-toolbar" aria-label="Navigator voice call">
@@ -365,59 +380,70 @@
       }
     </span>
     <div class="anv-toolbar-controls">
-      @if (voiceCall()) {
-        <button type="button" class="anv-call-button" (click)="askDuringVoiceDemo()">Speak</button>
+      @if (localGuide()) {
+        <button type="button" class="anv-call-button" (click)="advanceScreenGuide()">Next</button>
+        @if (stopEnabled()) {
+          <button type="button" class="anv-call-button" (click)="stop()">End guide</button>
+        }
       } @else {
-        <ng-container [ngTemplateOutlet]="microphoneButton" />
+        @if (voiceCall()) {
+          <button type="button" class="anv-call-button" (click)="askDuringVoiceDemo()">Speak</button>
+        } @else {
+          <ng-container [ngTemplateOutlet]="microphoneButton" />
+        }
+        @if (voiceEnabled()) {
+          <button
+            class="anv-toolbar-icon"
+            type="button"
+            (click)="speaker()"
+            [disabled]="!hasVoice()"
+            [attr.aria-pressed]="muted()"
+            [attr.aria-label]="
+              audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
+            "
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9v6h4l4 4V5L8 9H4Z" />
+              @if (muted() || !hasVoice()) {
+                <path d="m16 10 4 4m0-4-4 4" />
+              } @else {
+                <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
+              }
+            </svg>
+          </button>
+        }
+        @if (pauseEnabled() || paused()) {
+          <button
+            class="anv-toolbar-icon"
+            type="button"
+            [attr.aria-label]="paused() ? 'Resume' : 'Pause'"
+            (click)="togglePause()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              @if (paused()) {
+                <path d="m9 5 11 7-11 7V5Z" />
+              } @else {
+                <path d="M9 5v14m6-14v14" />
+              }
+            </svg>
+          </button>
+        }
+        @if (recordingEnabled() && screenRecording.supported) {
+          <ng-container [ngTemplateOutlet]="recordScreenButton" />
+        }
+        @if (stopEnabled() || voiceCall()) {
+          <button class="anv-toolbar-icon anv-stop" type="button"
+            [attr.aria-label]="voiceCall() ? 'End call' : 'Stop'"
+            (click)="stopFromToolbar()">
+            <span aria-hidden="true"></span>
+          </button>
+        }
       }
-      @if (voiceEnabled()) {
-        <button
-          class="anv-toolbar-icon"
-          type="button"
-          (click)="speaker()"
-          [disabled]="!hasVoice()"
-          [attr.aria-pressed]="muted()"
-          [attr.aria-label]="
-            audioReady() ? 'Play voice' : muted() ? 'Unmute speaker' : 'Mute speaker'
-          "
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 9v6h4l4 4V5L8 9H4Z" />
-            @if (muted() || !hasVoice()) {
-              <path d="m16 10 4 4m0-4-4 4" />
-            } @else {
-              <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
-            }
-          </svg>
-        </button>
-      }
-      <button
-        class="anv-toolbar-icon"
-        type="button"
-        [attr.aria-label]="paused() ? 'Resume' : 'Pause'"
-        (click)="togglePause()"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          @if (paused()) {
-            <path d="m9 5 11 7-11 7V5Z" />
-          } @else {
-            <path d="M9 5v14m6-14v14" />
-          }
-        </svg>
-      </button>
-      @if (recordingEnabled() && screenRecording.supported) {
-        <ng-container [ngTemplateOutlet]="recordScreenButton" />
-      }
-      <button class="anv-toolbar-icon anv-stop" type="button"
-        [attr.aria-label]="voiceCall() ? 'End call' : 'Stop'"
-        (click)="stopFromToolbar()">
-        <span aria-hidden="true"></span>
-      </button>
     </div>
   </section>
   @if (narration() || voiceNotice() || followUp()) {
     <section class="anv-caption" aria-label="Navigator explanation">
-      @if (hasVoice()) {
+      @if (hasVoice() && !localGuide()) {
         <small>AI-generated voice</small>
       }
       @if (narration()) {
@@ -438,7 +464,7 @@
           />
           <button type="submit" [disabled]="!canExplain()">Ask</button>
         </form>
-      } @else if (dialogEnabled()) {
+      } @else if (dialogEnabled() && !localGuide()) {
         <button type="button" (click)="askFollowUp()">Ask a follow-up</button>
       }
     </section>

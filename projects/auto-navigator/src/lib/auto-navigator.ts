@@ -36,12 +36,14 @@ import { NavigatorMicrophone } from './microphone';
 import { NavigatorScreenRecording } from './screen-recording';
 import { NavigatorToolbarDrag } from './toolbar-drag';
 import { runAutomaticDemo } from './automatic-demo';
+import { screenGuideSteps, visibleGuideElement, type ScreenGuideStep } from './screen-guide';
 
 interface Run {
   id: string;
   mode: NavigatorMode;
   controller: AbortController;
   started?: boolean;
+  local?: boolean;
 }
 type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
 
@@ -65,8 +67,12 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly voiceEnabled = input(true, { alias: 'voice', transform: booleanAttribute });
   readonly microphoneEnabled = input(true, { alias: 'microphone', transform: booleanAttribute });
   readonly voiceCallEnabled = input(true, { alias: 'voiceCall', transform: booleanAttribute });
+  readonly pauseEnabled = input(true, { alias: 'pause', transform: booleanAttribute });
+  readonly stopEnabled = input(true, { alias: 'stop', transform: booleanAttribute });
+  readonly screenGuideEnabled = input(true, { alias: 'screenGuide', transform: booleanAttribute });
   private readonly config = inject(NAVIGATOR_CONFIG, { optional: true });
   private readonly document = inject(DOCUMENT);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly host = this.config?.hostBridge;
   private readonly requestDialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
@@ -109,6 +115,12 @@ export class AutoNavigatorComponent implements OnDestroy {
   private lastRun?: { request: string; mode: NavigatorMode; topics: readonly string[] };
   private target?: NavigatorLocation;
   private demoTarget?: HTMLElement;
+  protected readonly screenGuideAvailable = computed(() =>
+    this.screenGuideEnabled() && !!this.config?.screenGuideRoot);
+  protected readonly screenGuidePending = signal(false);
+  protected readonly screenGuideMessage = signal('');
+  protected readonly localGuide = signal(false);
+  private screenGuide?: { root: HTMLElement; steps: ScreenGuideStep[]; path: string; next: number };
   private voiceMonitor?: Run;
   private resumeAfterQuestion = false;
   private frame?: number;
@@ -191,6 +203,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       const voice = this.voiceEnabled();
       const microphone = this.microphoneEnabled();
       const voiceCall = this.voiceCallEnabled();
+      const screenGuide = this.screenGuideEnabled();
       untracked(() => {
         if (!recording) this.screenRecording.reset();
         if (!dialog) {
@@ -198,8 +211,13 @@ export class AutoNavigatorComponent implements OnDestroy {
           this.dismissRequest();
           this.followUp.set(false);
           this.feedback.set(false);
+          this.screenGuidePending.set(false);
         }
         if (!voice || !voiceCall) this.endVoiceCall();
+        if (!screenGuide) {
+          this.screenGuidePending.set(false);
+          if (this.localGuide()) this.stop();
+        }
         if (!voice || (!microphone && !this.voiceCall())) this.microphone.cancel();
         if (!voice) {
           this.sessionNarration.stop();
@@ -237,7 +255,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       'keydown',
       (event) => {
         if (event.key !== 'Escape' ||
-            (!this.session() && !this.modal() && !this.feedback() && !this.voiceCall()))
+            (!this.session() && !this.modal() && !this.feedback() && !this.voiceCall() && !this.screenGuidePending()))
           return;
         event.preventDefault();
         this.close();
@@ -250,6 +268,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     if (!this.dialogEnabled() || !this.host?.isAuthenticated() || this.session()) return;
     this.available.set(true);
     this.feedback.set(false);
+    this.screenGuidePending.set(false);
     this.notice.set(this.providers?.brain ? '' : missingBrainMessage);
     this.modal.set(true);
     if (this.canCaptureVoice()) void this.microphone.refreshDevices();
@@ -257,6 +276,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   close(): void {
+    this.screenGuidePending.set(false);
     this.clearRequestContext();
     this.endVoiceCall();
     this.stop();
@@ -598,7 +618,11 @@ export class AutoNavigatorComponent implements OnDestroy {
       await this.assertActive(run);
       if (decision?.intent === 'clarification' || decision?.intent === 'unsupported') {
         const message = safeText(decision.explanation) || 'Which feature or task did you mean?';
-        if (this.voiceCall()) {
+        if (decision.intent === 'unsupported' && !selection && !topics.length &&
+            this.screenGuideAvailable() && !this.voiceCall()) {
+          this.stop();
+          this.offerScreenGuide(message);
+        } else if (this.voiceCall()) {
           this.stop();
           this.notice.set(message);
         } else {
@@ -779,6 +803,78 @@ export class AutoNavigatorComponent implements OnDestroy {
     }
   }
 
+  protected offerScreenGuide(message = ''): void {
+    if (!this.screenGuideAvailable() || !this.host?.isAuthenticated() || this.session()) return;
+    this.clearRequestContext();
+    this.microphone.cancel();
+    this.dismissRequest();
+    this.screenGuideMessage.set(message);
+    this.screenGuidePending.set(true);
+  }
+
+  private readGuideRoot(): HTMLElement | null {
+    try {
+      const root = this.config?.screenGuideRoot?.();
+      return root?.ownerDocument === this.document && visibleGuideElement(root) ? root : null;
+    } catch {
+      return null;
+    }
+  }
+
+  protected startScreenGuide(): void {
+    if (!this.screenGuideAvailable() || !this.screenGuidePending() || !this.host?.isAuthenticated() || this.session()) return;
+    const root = this.readGuideRoot();
+    const steps = root ? screenGuideSteps(root) : [];
+    if (!root || !steps.length) {
+      this.screenGuideMessage.set('No supported controls are visible on this screen yet.');
+      return;
+    }
+    const run: Run = {
+      id: 'screen-guide-' + ++this.sequence,
+      mode: 'guide',
+      controller: new AbortController(),
+      started: true,
+      local: true,
+    };
+    this.screenGuidePending.set(false);
+    this.localGuide.set(true);
+    this.screenGuide = { root, steps, path: this.document.location.pathname, next: 0 };
+    this.session.set(run);
+    this.progress.set('');
+    this.phase.set('waiting');
+    this.attachSessionEvents(run);
+    this.advanceScreenGuide();
+    this.sessionStarted.emit('guide');
+  }
+
+  protected advanceScreenGuide(): void {
+    const guide = this.screenGuide;
+    if (!guide) return;
+    if (!this.host?.isAuthenticated()) {
+      this.close();
+      return;
+    }
+    if (guide.root !== this.readGuideRoot() || guide.path !== this.document.location.pathname) {
+      this.stop();
+      this.offerScreenGuide('The screen changed. You can start a fresh guide here.');
+      return;
+    }
+    while (guide.next < guide.steps.length) {
+      const { element, instruction } = guide.steps[guide.next++];
+      if (!guide.root.contains(element) || !visibleGuideElement(element) ||
+          element.matches(':disabled, [aria-disabled="true"]')) continue;
+      this.demoTarget = element;
+      this.progress.set(guide.next + ' / ' + guide.steps.length);
+      this.narration.set(instruction);
+      element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      this.position();
+      return;
+    }
+    this.stop();
+    this.narration.set('That’s the end of the controls I can show on this screen.');
+    this.feedback.set(true);
+  }
+
   private async showLocation(
     run: Run,
     featureId: string,
@@ -824,6 +920,12 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   private position(): void {
     const view = this.document.defaultView;
+    const guide = this.screenGuide;
+    if (guide && (!this.host?.isAuthenticated() || guide.root !== this.readGuideRoot() || guide.path !== this.document.location.pathname ||
+      !this.demoTarget || !visibleGuideElement(this.demoTarget))) {
+      this.focus.set(null);
+      return;
+    }
     const element = this.demoTarget?.isConnected ? this.demoTarget : this.target && this.control(this.target);
     const rect = element && element.getBoundingClientRect();
     if (!view || !element || !rect) {
@@ -850,7 +952,8 @@ export class AutoNavigatorComponent implements OnDestroy {
     }
     this.focus.set({
       x: rect.left, y: rect.top, width: rect.width, height: rect.height,
-      interactive: element.matches('button, a[href], input, select, textarea, [role="button"], [role="tab"]'),
+      interactive: !this.localGuide() &&
+        element.matches('button, a[href], input, select, textarea, [role="button"], [role="tab"]'),
       ...placement,
     });
   }
@@ -896,9 +999,22 @@ export class AutoNavigatorComponent implements OnDestroy {
     } else if (this.screenRecording.state() === 'idle' && !this.screenRecording.file() &&
         this.session() && this.host?.isAuthenticated()) {
       const run = this.session();
+      const selector = this.config?.recordingTarget;
+      let target: HTMLElement | null = null;
+      if (selector !== undefined) {
+        try {
+          const match = this.document.querySelector(selector);
+          if (match instanceof HTMLElement) target = match;
+        } catch {
+          // The recorder reports an unavailable capture area.
+        }
+      }
       const resumeAfterPrompt = !this.paused();
       if (resumeAfterPrompt) this.togglePause();
-      await this.screenRecording.start(this.hasVoice());
+      await this.screenRecording.start(
+        this.hasVoice(),
+        selector === undefined ? undefined : { target, navigator: this.element },
+      );
       if (resumeAfterPrompt && this.session() === run && this.paused()) this.togglePause();
     }
   }
@@ -982,6 +1098,8 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.voiceMonitor = undefined;
     this.resumeAfterQuestion = false;
     this.demoTarget = undefined;
+    this.localGuide.set(false);
+    this.screenGuide = undefined;
     this.microphone.cancel();
     this.sessionNarration.stop();
     this.confirm(false);
@@ -997,7 +1115,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.frame = undefined;
     if (run?.started) {
       try {
-        this.host?.cancel?.(run.id);
+        if (!run.local) this.host?.cancel?.(run.id);
       } catch {
         /* The local session is already closed. */
       }

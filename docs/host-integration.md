@@ -22,6 +22,13 @@ or blank forms. They do not enter or submit records. AI Scribe's sample tutorial
 preview integration. Other discoverable features can use the sandbox demo below if Navigator can
 verify a matching action.
 
+When a typed feature request has no match, Navigator can ask the user to open the intended
+screen. Select **Continue** to scan the currently visible EHR tab and use **Next** to move
+through the supported controls. **Guide me on this screen** also opens this mode directly.
+Local guidance shows fixed captions and highlights, with no automatic clicks or AI requests.
+Other hosts can opt in with `screenGuideRoot`, a callback that returns the current authorized
+screen element. The guide skips controls inside tables or grids and does not read form values.
+
 Use `src/app/navigator/.env` as the third file, or point `AUTO_NAVIGATOR_ENV_FILE` at your existing
 private backend env file. Keep it out of source control and the browser asset list. Reuse the
 existing Navigator API key. To allow automatic clicks, including submit actions, set
@@ -97,13 +104,14 @@ The [configured EHR example](../examples/ehr-configured) shows all three lists a
 wrapper. Its `local.mjs` starts the packaged EHR runner. Keep the key in a private
 `.local/navigator.env` file or point `AUTO_NAVIGATOR_ENV_FILE` at an existing private file.
 
-Recording, the launcher dialog, and voice default to enabled. Turn off any of them where
-you mount the wrapper. The same inputs are available on `<auto-navigator />`.
+The launcher and its controls default to enabled. Set the corresponding input to `false`
+where you mount the wrapper. The same inputs are available on `<auto-navigator />`.
 
 ```html
 <ehr-navigator
   [recording]="true" [dialog]="true" [voice]="true"
   [microphone]="true" [voiceCall]="true"
+  [pause]="true" [stop]="true" [screenGuide]="true"
 />
 ```
 
@@ -116,16 +124,21 @@ Dictation puts the transcript in the question box for review. The waveform start
 hands-free conversation. Both inputs default to true and require authorized host
 transcription. The voice call also needs the host voice provider.
 
+`pause` and `stop` control the Pause and Stop buttons for a walkthrough. A paused
+walkthrough can still be resumed, and any active screen recording or voice call retains its
+own end control. `screenGuide` toggles the local guide on the current screen when the host
+supplies `screenGuideRoot`.
+
 ## Install and mount
 
 Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.6.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.8.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.6-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.8-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -201,6 +214,13 @@ to download the video locally. Audible Navigator narration is included automatic
 Keep the Navigator speaker unmuted to include voice. The microphone, other tab sounds,
 and system audio are excluded. Recording is capped at ten minutes.
 Use synthetic data for EHR demo recordings.
+
+To keep the Stop button visible without recording it, set `recordingTarget` to a stable
+selector for the host's app wrapper. Include any dialogs or overlays you want recorded
+inside that wrapper. `createEhrNavigator` defaults to `app-root`. On browsers with Element
+Capture, the Navigator toolbar is excluded and a floating **Stop recording** button sits
+outside the captured area. If the browser cannot restrict capture, Navigator stops
+before saving a full-tab recording. This uses local browser encoding.
 
 ## Disable or remove Navigator
 
@@ -306,7 +326,8 @@ approved narration.
    handler and proxy. Keep the key in your existing private env file.
 3. In the header's Angular `imports`, include `EhrNavigatorComponent` from
    `../navigator/ehr-navigator.component`. Add `<ehr-navigator />` to the header template.
-   Use `[recording]`, `[dialog]`, `[voice]`, `[microphone]`, and `[voiceCall]` there to control the features.
+   Use `[recording]`, `[dialog]`, `[voice]`, `[microphone]`, `[voiceCall]`, `[pause]`, `[stop]`,
+   and `[screenGuide]` there to control the features.
 
 When upgrading an EHR host that already uses the legacy example, back up the old Navigator
 files first. Replace the wrapper and runner, then move the old `patient-demo.*`,

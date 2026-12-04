@@ -56,7 +56,7 @@ async function waitFor<T>(read: () => T | null | undefined, description: string)
 }
 
 async function run(): Promise<void> {
-  await mountFixture(true);
+  await mountFixture(true, 'browser-smoke');
   const root = document.querySelector('auto-navigator')!.shadowRoot!;
   const launcher = root.querySelector<HTMLButtonElement>('.anv-launcher')!;
   const form = document.querySelector<HTMLElement>('#navigator-smoke-lead-form')!;
@@ -160,9 +160,18 @@ async function run(): Promise<void> {
   let captureEnded = false;
   let narrationIncluded = false;
   let captureHandle: string | undefined;
+  let capturedElement: Element | undefined;
+  const restriction = {};
+  Object.defineProperty(window, 'RestrictionTarget', {
+    configurable: true,
+    value: { fromElement: async (element: Element) => { capturedElement = element; return restriction; } },
+  });
   const track = Object.assign(new EventTarget(), {
     readyState: 'live',
     getCaptureHandle: () => ({ handle: captureHandle }),
+    restrictTo: async (target: object) => {
+      if (target !== restriction) throw new Error('Unexpected restriction target.');
+    },
     stop: () => { captureEnded = true; },
   });
   Object.defineProperty(navigator.mediaDevices, 'setCaptureHandleConfig', {
@@ -205,10 +214,15 @@ async function run(): Promise<void> {
   );
   check(!captureOptions, 'screen sharing starts only after the Record screen button is clicked');
   record.click();
-  await waitFor(
-    () => root.querySelector<HTMLButtonElement>('button[aria-label="Stop recording"]'),
-    'Stop recording control',
+  const controls = await waitFor(
+    () => document.querySelector('body > [data-auto-navigator]'),
+    'Stop recording control outside the app',
   );
+  const stop = controls.shadowRoot!.querySelector<HTMLButtonElement>('button')!;
+  check(stop.textContent === 'Stop recording' && stop.getBoundingClientRect().width > 0 &&
+    capturedElement === document.querySelector('browser-smoke') && !capturedElement.contains(controls) &&
+    getComputedStyle(root.querySelector('.anv-toolbar')!).display === 'none',
+  'Stop recording stays visible outside the captured app while its toolbar is hidden');
   await waitFor(() => confirm.disabled ? undefined : confirm, 'walkthrough resumes after capture approval');
   confirm.click();
   const save = await waitFor(

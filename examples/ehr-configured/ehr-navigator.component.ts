@@ -69,6 +69,7 @@ const navigatorProvider = provideAutoNavigator(() => {
       <auto-navigator
         [recording]="recording()" [dialog]="dialog()" [voice]="voice()"
         [microphone]="microphone()" [voiceCall]="voiceCall()"
+        [pause]="pause()" [stop]="stop()" [screenGuide]="screenGuide()"
       />
       @if (preview.active() === 'ai-scribe-demo') {
         <section class="scribe-preview" data-ehr-scribe-preview aria-labelledby="scribe-preview-title">
@@ -135,6 +136,9 @@ export class EhrNavigatorComponent {
   readonly voice = input(true, { transform: booleanAttribute });
   readonly microphone = input(true, { transform: booleanAttribute });
   readonly voiceCall = input(true, { transform: booleanAttribute });
+  readonly pause = input(true, { transform: booleanAttribute });
+  readonly stop = input(true, { transform: booleanAttribute });
+  readonly screenGuide = input(true, { transform: booleanAttribute });
   protected readonly local = inject(DOCUMENT).location?.origin === localOrigin;
   protected readonly preview = inject(EhrNavigatorPreview);
 }

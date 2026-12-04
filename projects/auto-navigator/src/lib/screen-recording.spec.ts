@@ -140,3 +140,56 @@ it('allows a retry after screen sharing is denied', async () => {
   capture.reset();
   expect(capture.file()).toBeNull();
 });
+
+it('restricts the recording before starting and leaves a working Stop button outside capture', async () => {
+  const { track } = fakeScreen();
+  const restriction = {};
+  const fromElement = vi.fn(async () => restriction);
+  const restrictTo = vi.fn(async () => {});
+  Object.assign(track, { restrictTo });
+  vi.stubGlobal('RestrictionTarget', { fromElement });
+  const target = document.createElement('main');
+  const navigator = document.createElement('div');
+  target.style.isolation = 'auto';
+  target.append(navigator);
+  document.body.append(target);
+  const capture = new NavigatorScreenRecording();
+  try {
+    await capture.start(false, { target, navigator });
+    expect(fromElement).toHaveBeenCalledWith(target);
+    expect(restrictTo).toHaveBeenCalledWith(restriction);
+    expect(capture.state()).toBe('recording');
+    expect(navigator.hasAttribute('data-anv-clean-capture')).toBe(true);
+    const controls = document.body.querySelector(':scope > [data-auto-navigator]')!;
+    expect(target.contains(controls)).toBe(false);
+    controls.shadowRoot!.querySelector('button')!.click();
+    expect(capture.file()).not.toBeNull();
+    expect(document.body.contains(controls)).toBe(false);
+    expect(navigator.hasAttribute('data-anv-clean-capture')).toBe(false);
+    expect(target.style.isolation).toBe('auto');
+  } finally {
+    capture.reset();
+    target.remove();
+  }
+});
+
+it('discards the stream when element capture fails', async () => {
+  const { track, createObjectURL } = fakeScreen();
+  Object.assign(track, { restrictTo: vi.fn().mockRejectedValue(new Error('Cannot restrict')) });
+  vi.stubGlobal('RestrictionTarget', { fromElement: vi.fn(async () => ({})) });
+  const target = document.createElement('main');
+  document.body.append(target);
+  const capture = new NavigatorScreenRecording();
+  try {
+    await capture.start(false, { target, navigator: target });
+    expect(capture.state()).toBe('idle');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(target.hasAttribute('data-anv-clean-capture')).toBe(false);
+    expect(document.body.querySelector(':scope > [data-auto-navigator]')).toBeNull();
+    expect(capture.notice()).toContain('could not be recorded without the Navigator controls');
+    expect(createObjectURL).not.toHaveBeenCalled();
+  } finally {
+    capture.reset();
+    target.remove();
+  }
+});

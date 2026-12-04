@@ -213,6 +213,10 @@ export interface NavigatorConfig {
   voiceCallGreeting?: string;
   /** Optional short replies keyed by the exact approved transcript from the host. */
   voiceCallReplies?: Readonly<Record<string, string>>;
+  /** Optional app element selector for recordings that exclude the Navigator controls. */
+  recordingTarget?: string;
+  /** Opt in to local, read-only guidance within the currently authorized app view. */
+  screenGuideRoot?: () => HTMLElement | null;
   /** Allow typed location questions to navigate to registered targets. */
   navigateOnLocation?: boolean;
   /** Maximum duration of one explanation or walkthrough. */

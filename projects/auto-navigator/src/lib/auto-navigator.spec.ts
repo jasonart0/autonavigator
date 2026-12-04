@@ -68,7 +68,7 @@ async function setup(
     display?: Pick<
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
-      'presentation' | 'navigateOnLocation' | 'automaticDemo'
+      'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot'
     >;
   } = {},
 ) {
@@ -201,6 +201,52 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  it('offers a read-only guide for an unknown feature after the user opens its screen', async () => {
+    let activeRoot: HTMLElement | null = null;
+    const brain = { explain: vi.fn<NavigatorBrainProvider['explain']>().mockResolvedValue({
+      intent: 'unsupported', explanation: 'I could not find that feature.',
+    }) };
+    const { fixture, explain, region, bridge, voice } = await setup({
+      brain, display: { screenGuideRoot: () => activeRoot },
+    });
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    await explain('Show me the internal queue', 'guide');
+    fixture.detectChanges();
+    const ready = root.querySelector<HTMLButtonElement>('section[aria-label="Screen guide setup"] button')!;
+    expect(root.querySelector('dialog')).toBeNull();
+    expect(ready.textContent).toContain('Continue');
+    region.innerHTML = `
+      <section id="queue">
+        <button type="button" role="tab">Synthetic private record title</button>
+        <input type="search" value="private search value">
+        <button type="submit">Delete</button>
+        <table><tbody><tr><td><button type="button">Search</button></td></tr></tbody></table>
+      </section>`;
+    activeRoot = region.querySelector('#queue');
+    const click = vi.fn();
+    activeRoot!.addEventListener('click', click);
+    ready.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.anv-highlight')).not.toBeNull();
+    expect(root.querySelector('.anv-caption')?.textContent).toContain('switches to another view');
+    const next = () => Array.from(root.querySelectorAll<HTMLButtonElement>('.anv-toolbar button'))
+      .find((button) => button.textContent?.trim() === 'Next')!;
+    next().click();
+    fixture.detectChanges();
+    expect(root.querySelector('.anv-caption')?.textContent).toContain('search within this view');
+    expect(root.textContent).not.toContain('private search value');
+    expect(root.textContent).not.toContain('Synthetic private record title');
+    next().click();
+    fixture.detectChanges();
+    expect(root.querySelector('.anv-feedback')?.textContent).toContain('end of the controls');
+    expect(click).not.toHaveBeenCalled();
+    expect(brain.explain).toHaveBeenCalledOnce();
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(bridge.cancel).not.toHaveBeenCalled();
+    expect(voice).not.toHaveBeenCalled();
+  });
+
   it('shows the OpenAI key error and stays inactive without a brain provider', async () => {
     const { bridge, component, explain, runWorkflow } = await setup({ brain: false });
     const started = vi.fn();
@@ -321,6 +367,31 @@ describe('Auto Navigator public integration', () => {
     fixture.detectChanges();
     expect(root.querySelector('button[aria-label="Record screen"]')).toBeNull();
     expect(root.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  });
+
+  it('lets the host hide Pause, workflow Stop, and the screen guide individually', async () => {
+    const { component, fixture } = await setup({ display: { screenGuideRoot: () => null } });
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    component.open();
+    fixture.detectChanges();
+    const guide = () => Array.from(root.querySelectorAll('dialog button'))
+      .find((button) => button.textContent?.trim() === 'Guide me on this screen');
+    expect(guide()).toBeTruthy();
+    fixture.componentRef.setInput('screenGuide', false);
+    fixture.detectChanges();
+    expect(guide()).toBeUndefined();
+
+    component.close();
+    component.session.set({ id: 'test', mode: 'demo', controller: new AbortController() });
+    fixture.detectChanges();
+    expect(root.querySelector('button[aria-label="Pause"]')).not.toBeNull();
+    expect(root.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+    fixture.componentRef.setInput('pause', false);
+    fixture.componentRef.setInput('stop', false);
+    fixture.detectChanges();
+    expect(root.querySelector('button[aria-label="Pause"]')).toBeNull();
+    expect(root.querySelector('button[aria-label="Stop"]')).toBeNull();
+    expect(component.session()).not.toBeNull();
   });
 
   it('uses host form labels and excludes disabled features from typed requests', async () => {

@@ -131,7 +131,7 @@ function createNavigatorSmokeBridge(document: Document): NavigatorHostBridge {
   };
 }
 
-export function provideNavigatorSmoke(voiceInput = false) {
+export function provideNavigatorSmoke(voiceInput = false, recordingTarget?: string) {
   return provideAutoNavigator(() => ({
     applicationName: 'Test App',
     navigatorName: 'Auto Navigator',
@@ -143,6 +143,7 @@ export function provideNavigatorSmoke(voiceInput = false) {
     voiceInput,
     voiceCall: voiceInput,
     voiceCallGreeting: voiceInput ? 'Hi! Which feature would you like me to show you?' : undefined,
+    recordingTarget,
     providers: createNavigatorHttpProviders({ voiceInput }),
   }));
 }
