@@ -18,11 +18,11 @@ Run `npm.cmd run preview` and open `http://127.0.0.1:4310` to use the interactiv
 Choose a simulated backend response, open Auto Navigator, and try `add lead`. The preview is
 local, uses mock responses, and stops with Ctrl+C. Set `NAVIGATOR_PREVIEW_PORT` for a different port.
 
-The Angular 21 package is written to `dist/auto-navigator-0.8.8.tgz`. For Angular 19.2, use the separate compatibility build from the same source:
+The Angular 21 package is written to `dist/auto-navigator-0.8.9.tgz`. For Angular 19.2, use the separate compatibility build from the same source:
 
 ```powershell
 npm.cmd --prefix tools/angular19 ci
 npm.cmd run pack:angular19
 ```
 
-This produces `dist/auto-navigator-0.8.8-ng19.0.tgz` after validating it with the Angular 19 linker. See the [single-config EHR integration](docs/host-integration.md#single-config-ehr-integration) for discovery and sandbox walkthroughs, or use the [three-list setup](docs/host-integration.md#three-config-integration) for authored workflows.
+This produces `dist/auto-navigator-0.8.9-ng19.0.tgz` after validating it with the Angular 19 linker. See the [single-config EHR integration](docs/host-integration.md#single-config-ehr-integration) for discovery and sandbox walkthroughs, or use the [three-list setup](docs/host-integration.md#three-config-integration) for authored workflows.

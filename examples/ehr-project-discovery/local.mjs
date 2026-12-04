@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,8 +14,8 @@ const environment = readFileSync(resolve(projectRoot, 'src/environments/environm
 const apiBase = new URL(environment.match(/^\s*APIEndpoint\s*:\s*['"]([^'"]+)['"]/m)?.[1]);
 if (apiBase.protocol !== 'https:' || !apiBase.pathname.endsWith('/'))
   throw new Error('EHR Navigator requires an HTTPS APIEndpoint ending in /.');
-const envFile = process.env.AUTO_NAVIGATOR_ENV_FILE ||
-  resolve(projectRoot, '..', 'auto navigator', '.local', 'navigator', '.env');
+const hostEnv = resolve(projectRoot, '.local/navigator.env');
+const envFile = process.env.AUTO_NAVIGATOR_ENV_FILE || (existsSync(hostEnv) ? hostEnv : undefined);
 const patientDemo = JSON.parse(readFileSync(resolve(projectRoot, 'src/app/navigator/patient-demo.json'), 'utf8'));
 const moduleDemos = JSON.parse(readFileSync(resolve(projectRoot, 'src/app/navigator/module-demos.json'), 'utf8'));
 const handle = createEhrNavigatorHandler({

@@ -20,11 +20,10 @@ export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: conf
   const navigatorEnv = resolve(projectRoot, 'src/app/navigator/.env');
   const envFile = configuredEnv || process.env.AUTO_NAVIGATOR_ENV_FILE ||
     (existsSync(navigatorEnv) ? navigatorEnv : undefined) ||
-    (existsSync(hostEnv) ? hostEnv : undefined) ||
-    resolve(projectRoot, '..', 'auto navigator', '.local', 'navigator', '.env');
+    (existsSync(hostEnv) ? hostEnv : undefined);
   const lookup = ['demos', 'explainers', 'combos'].map((name) =>
     [name, resolve(projectRoot, 'src/app/navigator', `${name}.config.json`)]);
-  const settings = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
+  const settings = envFile && existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
   const sandboxBase = process.env.AUTO_NAVIGATOR_SANDBOX_API_BASE ?? settings.AUTO_NAVIGATOR_SANDBOX_API_BASE;
   const allowSandboxDemo = Boolean(sandboxBase && new URL(sandboxBase).href === apiBase.href);
   const packagedCatalogue = new URL('./ehr-catalogue.json', import.meta.url);

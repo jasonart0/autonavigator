@@ -29,9 +29,12 @@ Local guidance shows fixed captions and highlights, with no automatic clicks or 
 Other hosts can opt in with `screenGuideRoot`, a callback that returns the current authorized
 screen element. The guide skips controls inside tables or grids and does not read form values.
 
-Use `src/app/navigator/.env` as the third file, or point `AUTO_NAVIGATOR_ENV_FILE` at your existing
-private backend env file. Keep it out of source control and the browser asset list. Reuse the
-existing Navigator API key. To allow automatic clicks, including submit actions, set
+Set `AUTO_NAVIGATOR_OPENAI_API_KEY` in this host's backend environment or private
+`.local/navigator.env`. To use a different private file, set `AUTO_NAVIGATOR_ENV_FILE`.
+The existing host `src/app/navigator/.env` location is also supported for older integrations.
+Keep secrets out of source control and browser assets. Each adapter deployment can supply a key
+from its own OpenAI project so its provider usage is billed to that project. To allow automatic
+clicks, including submit actions, set
 `AUTO_NAVIGATOR_SANDBOX_API_BASE` to the exact HTTPS `APIEndpoint` of the isolated EHR demo environment,
 including the trailing slash. The sandbox must isolate its data and outbound services from live EHR.
 The runner checks that its configured API base matches before authorizing demo actions.
@@ -135,10 +138,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.8.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.9.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.8-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.9-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -336,10 +339,9 @@ old `handler.mjs`, `module-demos.mjs`, and `proxy.json` out of `tools/navigator/
 The [upgrade patch](../examples/ehr-configured/migrate-0.6.12.patch) sets the header
 switches explicitly and removes the three old Patient demo markers.
 
-The EHR runner uses the private library-workspace file
-`D:\auto navigator\.local\navigator\.env` by default. To use Marin with a friendly delivery,
-set these values in the same PowerShell session before starting the runner. Omit them to use
-the adapter's default voice and delivery.
+The EHR runner uses the host backend's key. It looks in the process environment or the host's
+private env file. To use Marin, set these values in the same PowerShell session before starting
+the runner. Omit them to use the adapter's default voice and delivery.
 
 ```powershell
 $env:AUTO_NAVIGATOR_OPENAI_VOICE = 'marin'
