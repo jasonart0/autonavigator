@@ -119,3 +119,16 @@ export function createConfiguredNarration(config: {
 export function startEhrNavigatorLocal(options?: { projectRoot?: string; envFile?: string; cataloguePath?: string | false;
   applicationName?: string;
   knowledge?: { source: string; format?: 'markdown'; autoRefresh?: boolean } }): void;
+
+interface NavigatorPlaywrightLocator {
+  count(): Promise<number>;
+  waitFor(options: { state: 'visible'; timeout: number }): Promise<void>;
+  click(options: { timeout: number }): Promise<void>;
+  filter(options: { has: NavigatorPlaywrightLocator }): NavigatorPlaywrightLocator;
+}
+
+/** Open only verified, read-only EHR screens in an authenticated localhost Playwright Page. */
+export function navigateEhrScribeWithPlaywright(page: {
+  url(): string;
+  locator(selector: string): NavigatorPlaywrightLocator;
+}): Promise<string[]>;

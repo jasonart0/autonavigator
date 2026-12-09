@@ -9,7 +9,7 @@ import type {
 } from './contracts';
 import { createNavigatorHttpProviders, navigatorApiPath } from './http-providers';
 import { createNavigatorProjectBridge } from './project-bridge';
-import { safeText } from './policy';
+import { finalizesDemo, safeText } from './policy';
 
 /** A control approved by the developer. Text matching is exact. */
 export interface NavigatorConfiguredTarget {
@@ -45,6 +45,8 @@ export interface NavigatorConfiguredDemo extends ConfiguredCopy {
   workspace?: { tab: NavigatorConfiguredTarget; panel: string };
   dialog?: NavigatorConfiguredTarget;
   preview?: { id: string; panel: string };
+  /** Run the approved demo for an exact feature name as well as an explicit demo phrase. */
+  typedDemo?: boolean;
   steps: readonly NavigatorConfiguredStep[];
 }
 
@@ -333,7 +335,8 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
       if (!step.opens || target(demo, step.opens)) return;
       const control = target(demo, step.target);
       if (!control || control.matches(':disabled, [aria-disabled="true"], button[type="submit"], input[type="submit"], button[type="reset"]') ||
-          (control instanceof HTMLButtonElement && control.form && control.type !== 'button'))
+          (control instanceof HTMLButtonElement && control.form && control.type !== 'button') ||
+          (ui.liveNavigationOnly && finalizesDemo(control)))
         throw new Error('The approved navigation control is unavailable.');
       if (control.matches('[role="tab"][aria-selected="true"]')) return;
       if (step.opens.scope === 'dialog' && demo.dialog &&
@@ -372,6 +375,8 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           const askHost = () => transport.brain.explain({ ...input, context: {
             ...input.context, moduleName: safeText(readHelpModule?.(), 120),
           } }, signal);
+          const innerOverview = /\b(?:all|every|inner|nested|sab|sare|saare|tamam)\s+(?:(?:inner|nested)\s+)?(?:tabs|views|sections|options|features)\b/i.test(input.request);
+          if (!selection && discover && innerOverview) return askHost();
           if (!entry && !selection && !exact.length) {
             const nearby = entries.filter((candidate) => inScope(candidate) && available(candidate) &&
               [...candidate.commands].some((alias) => similarCommand(requested, alias)));
@@ -405,16 +410,18 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
             manualDecision = decision;
           }
           if (!available(entry) || (selection && (!entry.demo || entry.workflowId !== selection.workflowId))) {
-            return { intent: 'unsupported', explanation: entry.demo?.deniedMessage ??
+            return { intent: entry.demo?.typedDemo && !selection && permitted(entry.feature.permission) ? 'clarification' : 'unsupported',
+              explanation: (!entry.demo?.typedDemo || permitted(entry.feature.permission) ? entry.demo?.deniedMessage : undefined) ??
               'This feature is unavailable in your current app session.' };
           }
           const explicitDemo = input.mode === 'demo' ||
             /\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(input.request);
           const explanationOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(input.request);
-          const namedPreview = entry.demo?.preview &&
+          const exactTitle = entry.demo && ui.navigateNamedTabs && requested === command(entry.feature.name);
+          const namedDemo = (entry.demo?.preview || entry.demo?.typedDemo || exactTitle) &&
             !/^\s*(?:explain|what|where|tell me|how)\b/i.test(input.request);
           if (!selection && exact.length === 1 && entry.feature.presentation?.demoWorkflowId &&
-              (namedPreview || (input.manualKnowledge && explicitDemo)) && !explanationOnly) {
+              (namedDemo || (input.manualKnowledge && explicitDemo)) && !explanationOnly) {
             return { intent: 'workflow', explanation: entry.feature.description, featureId: entry.feature.id,
               workflowId: entry.feature.presentation.demoWorkflowId };
           }

@@ -1,5 +1,32 @@
 # Host integration
 
+## Discover nested screens
+
+The project index links public labels and ng-bootstrap tab captions to the Angular
+components they contain, including inline templates and local template URLs. Ask for
+the parent area and the inner feature together, such as “Where is Vitals inside
+Encounter?” or “Show all inner tabs in Encounter.” Use a reviewed manual for business
+steps and for screens whose names come from runtime data. If OpenAI cannot answer a
+matched question, Navigator can show the reviewed manual excerpt or the indexed labels.
+Source discovery provides explanation context. Live demos still require the existing
+approved workflow or navigation bridge.
+
+## Live EHR demos and draft filling
+
+The EHR adapter defaults to `liveNavigationOnly: true`. It opens verified live controls
+and gives short progress or blocker messages. Hosts can explicitly opt into instruction-only
+answers again with `liveNavigationOnly: false`.
+
+With one authorized patient chart already selected and appointment-edit permission, ask:
+
+> Add an Appointment from the Patient Record with date=2027-01-15, location=Test Clinic, provider=Test Provider, duration=30
+
+Navigator opens **Appointments → Add** and fills the values you specified. Use the exact
+location and provider labels offered by your EHR and an available duration. Date uses
+`YYYY-MM-DD`. You can omit individual values. The form stays open for review, with no
+automatic patient selection or Save/Submit. Draft values are handled in the browser
+and are removed from the assistant request.
+
 ## EHR manual as the source for explanations and demos
 
 Keep `navigator-manual.md` in the host project and set
@@ -83,11 +110,29 @@ as “Show me the full Scheduler module from start to finish.” A module tutori
 introduces the workspace, and walks through the approved controls before announcing completion.
 Scheduler demonstrates the calendar, search field, and Patient Appointments. The separate
 **New Appointment** tutorial opens a blank form for users with the required permission.
-The registered walkthroughs open approved views
-or blank forms. They do not enter or submit records. The registered AI Scribe practice tutorial
-includes a built-in fictional transcript and draft preview for users with AI Assistant access.
-The host can still supply its own preview. Other discoverable features can use the sandbox demo below if Navigator can
-verify a matching action.
+Registered walkthroughs open approved views or blank forms. A feature named in a prompt
+can also open a unique, visible ARIA tab inside the active EHR workspace. Navigator verifies
+the selected tab and its destination panel. Hosts can set `navigateNamedTabs: false` to turn
+off this behavior. Use “explain only” to ask for a text explanation.
+
+For **AI Scribe**, select an authorized patient chart first. Navigator opens the real
+AI Clinical Assistant and Generate Clinical Notes chooser. It stops at **Open AI Scribe**
+because that control can launch the recording and consent flow. If needed, a host can
+still provide its own explicitly configured preview. Other discoverable features can use
+the sandbox demo below if Navigator can verify a matching action.
+
+For a read-only Playwright check, pass an already signed-in `Page` on
+`https://localhost:4361` with one authorized test chart open:
+
+```ts
+import { navigateEhrScribeWithPlaywright } from 'auto-navigator/server';
+
+await navigateEhrScribeWithPlaywright(page);
+```
+
+The helper verifies the same chooser path with Playwright locators. It never selects a
+chart or starts recording. Playwright is a separate browser test tool, while the embedded
+Navigator uses the host's current browser session.
 
 When a typed feature request has no match, Navigator can ask the user to open the intended
 screen. Select **Continue** to scan the currently visible EHR tab and use **Next** to move
@@ -105,13 +150,14 @@ Set `AUTO_NAVIGATOR_OPENAI_API_KEY` in this host's backend environment or privat
 `.local/navigator.env`. To use a different private file, set `AUTO_NAVIGATOR_ENV_FILE`.
 The existing host `src/app/navigator/.env` location is also supported for older integrations.
 Keep secrets out of source control and browser assets. Each adapter deployment can supply a key
-from its own OpenAI project so its provider usage is billed to that project. To allow automatic
-clicks, including submit actions, set
+from its own OpenAI project so its provider usage is billed to that project. To allow
+discovered sandbox navigation and sample field entry, set
 `AUTO_NAVIGATOR_SANDBOX_API_BASE` to the exact HTTPS `APIEndpoint` of the isolated EHR demo environment,
 including the trailing slash. The sandbox must isolate its data and outbound services from live EHR.
 The runner checks that its configured API base matches before authorizing demo actions.
 Navigator asks for confirmation before executing each discovered action because a matching label
-does not classify the action's risk. Authored workflows use their registered risk and confirmation.
+does not classify the action's risk. EHR live demos stop before Save/Submit. Authored workflows
+use their registered risk and confirmation.
 
 From the EHR project root, start the packaged local runner with the following command.
 
@@ -230,10 +276,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.26.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.30.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.26-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.30-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -407,9 +453,9 @@ tooltip beside the demo cursor and in captions at the bottom center. The demo le
 
 Each available main module has an overview tour and a registered task walkthrough. Try
 `How do I book an appointment?` (requires Scheduler edit access and an available slot),
-`Find Lab Order`, or `Find a Support Request`. Ask `How does AI Scribe work?` to see
-the fictional transcript and draft review preview when AI Copilot and the AI Assistant right
-are enabled. That preview does not use an actual patient or microphone. The walkthroughs open registered screens or
+`Find Lab Order`, or `Find a Support Request`. The configured example explicitly supplies
+a fictional AI Scribe preview. The current EHR adapter opens the live chooser by default
+when an authorized chart is already open. The walkthroughs open registered screens or
 blank forms and highlight task controls in order. They leave entry and submission to the user.
 Maintain the bindings in `demos.config.json`, educational text in `explainers.config.json`,
 and intro/outro combinations in `combos.config.json`. The backend reads the same files for

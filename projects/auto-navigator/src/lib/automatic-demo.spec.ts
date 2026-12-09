@@ -55,6 +55,27 @@ it.each([true, false])('runs a synthetic demo without sending DOM values (submit
   expect(spoken.mock.calls.flat()).toEqual(['Use Scheduler.', 'Use First Name.', 'Use Submit.']);
 });
 
+it('offers a draft field but never offers an unverified finalizing button', async () => {
+  const sandbox = setupSandbox();
+  sandbox.innerHTML = `<form><label for="draft-name">First Name</label><input id="draft-name">
+    <button type="button" aria-label="Continue">Save</button></form>`;
+  const commit = vi.fn();
+  sandbox.querySelector('button')!.addEventListener('click', commit);
+  const next = vi.fn<NavigatorDemoProvider['next']>(async ({ controls }) => {
+    expect(controls).toEqual([{ id: 'control-0', label: 'First Name', action: 'fill' }]);
+    return { controlId: 'control-0', instruction: 'Fill the draft field.' };
+  });
+  const labels = ['First Name', 'Continue'].map(feature);
+  expect(await runAutomaticDemo({ document, authorized: () => true, draftOnly: true,
+    signal: new AbortController().signal, approvedFeatures: labels, provider: { next },
+    whenReady: async <T>(operation: () => T): Promise<Awaited<T>> => await operation(),
+    highlight: vi.fn(), clearHighlight: vi.fn(), say: async () => {},
+    confirm: async () => true, stop: vi.fn(),
+  }, labels[0], 'Demo the draft')).toBe(1);
+  expect(sandbox.querySelector('input')!.value).toBe('Sample');
+  expect(commit).not.toHaveBeenCalled();
+});
+
 it('rechecks sandbox authorization after narration before clicking the selected control', async () => {
   const sandbox = setupSandbox();
   sandbox.innerHTML = '<button>Submit</button>';

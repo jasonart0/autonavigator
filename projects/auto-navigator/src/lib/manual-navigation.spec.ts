@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { runManualNavigation } from './manual-navigation';
 
-function fixture(markup: string) {
+function fixture(markup: string, semanticTabs = false) {
   const workspace = document.createElement('section');
   workspace.innerHTML = markup;
   document.body.append(workspace);
@@ -11,8 +11,11 @@ function fixture(markup: string) {
   return { workspace, present, say, run: (path: string[]) => runManualNavigation({
     document, root: () => workspace, workspace: () => workspace,
     signal: new AbortController().signal, authorized: () => true,
-    describe: (control) => ({ id: control.getAttribute('aria-controls')!, label: control.textContent ?? '' }),
-    execute: (id) => workspace.querySelector<HTMLElement>(`[aria-controls="${id}"]`)?.click(),
+    semanticTabs,
+    ...(semanticTabs ? {} : {
+      describe: (control: HTMLElement) => ({ id: control.getAttribute('aria-controls')!, label: control.textContent ?? '' }),
+      execute: (id: string) => workspace.querySelector<HTMLElement>(`[aria-controls="${id}"]`)?.click(),
+    }),
     whenReady: (operation) => Promise.resolve(operation()), present, say,
   }, path) };
 }
@@ -22,14 +25,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it('verifies each resulting panel before opening the next nested tab', async () => {
+it.each([false, true])('verifies each nested panel with semantic mode %s', async (semanticTabs) => {
   const { workspace, run, say } = fixture(`
     <div role="tablist"><button id="main" type="button" role="tab" aria-controls="chart" aria-selected="false">Encounters</button></div>
     <section id="chart" role="tabpanel" hidden>
       <div role="tablist"><button id="inner" type="button" role="tab" aria-controls="notes" aria-selected="false">Notes</button></div>
       <section id="notes" role="tabpanel" hidden></section>
     </section>
-  `);
+  `, semanticTabs);
   for (const tab of workspace.querySelectorAll('button')) {
     tab.addEventListener('click', () => {
       tab.setAttribute('aria-selected', 'true');

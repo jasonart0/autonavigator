@@ -1,5 +1,6 @@
 import type { NavigatorDemoProvider, NavigatorDemoRequest, NavigatorFeature } from './contracts';
 import { bounded } from './runtime';
+import { finalizesDemo } from './policy';
 
 type Action = NavigatorDemoRequest['controls'][number]['action'];
 interface Candidate {
@@ -21,6 +22,7 @@ interface DemoRun {
   say(text: string): Promise<void>;
   confirm(message: string): Promise<boolean>;
   stop(): void;
+  draftOnly?: boolean;
 }
 
 const controlSelector = 'button, a[href], [role="tab"], [role="button"], input, textarea, select';
@@ -142,6 +144,8 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
   const query = key(`${request} ${feature.name}`);
   const score = (label: string) => key(label).split(' ').reduce((sum, word) =>
     sum + Number(word.length > 2 && query.includes(word)), 0);
+  const allowed = ({ action, element }: Candidate) => !run.draftOnly || action !== 'click' ||
+    (element.matches('[role="tab"][aria-controls][aria-selected]') && !finalizesDemo(element));
   function check() {
     signal.throwIfAborted();
     if (!run.authorized()) throw new Error('The demo sandbox is no longer authorized.');
@@ -149,7 +153,9 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
 
   for (let step = 1; step <= 14; step++) {
     await run.whenReady(check);
-    const available = candidates(document, labels, used).sort((a, b) => score(b.label) - score(a.label)).slice(0, 48);
+    const available = candidates(document, labels, used)
+      .filter(allowed)
+      .sort((a, b) => score(b.label) - score(a.label)).slice(0, 48);
     if (!available.length) break;
     const controls = available.map(({ label, action }, index) => ({ id: `control-${index}`, label, action }));
     const choice = await bounded(signal, (abort) => run.provider.next({ featureId: feature.id,
@@ -159,7 +165,8 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
     if (!candidate || !choice.instruction) throw new Error('The selected demo control is unavailable.');
     const { element, label, action, sample } = candidate;
     const current = () => candidates(document, labels, used).find((item) => item.element === element &&
-      item.label === label && item.action === action && item.sample === sample);
+      item.label === label && item.action === action && item.sample === sample &&
+      allowed(item));
     await run.whenReady(() => {
       check();
       if (!current()) throw new Error('The selected demo control changed.');

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { createNavigatorProjectDiscovery } from './project-discovery.mjs';
+import { createNavigatorProjectDiscovery, sourceParents } from './project-discovery.mjs';
 
 async function projectFixture(context, files) {
   const parent = tmpdir();
@@ -78,6 +78,34 @@ test('discovers Angular areas, routes, real declarations, and fixed labels witho
   assert.deepEqual(knowledge.features.find((feature) => feature.name === 'AI Transcribe').options,
     ['Generate Note', 'Provider Note']);
   assert.doesNotMatch(JSON.stringify(knowledge), /never-return|private environment|example mock|fake test|fake (?:comment|string|hidden)|also not|do not discover|patient\.name|678901234|ai-transcribe\.component/i);
+});
+
+test('links a nested Angular tab and inline component labels without exporting source or actions', async (context) => {
+  const root = await projectFixture(context, {
+    'src/app/visits/encounter.component.ts': "@Component({ selector: 'app-encounter', templateUrl: './encounter-view.html' }) export class EncounterComponent {}",
+    'src/app/visits/encounter-view.html': `
+      <ul ngbNav>
+        <li [ngbNavItem]="'examination'">
+          <a ngbNavLink>Examination</a>
+          <ng-template ngbNavContent><app-vitals [visible]="count > 0" /></ng-template>
+        </li>
+      </ul>`,
+    'src/app/visits/vitals.component.ts': `@Component({ selector: 'app-vitals', template: \`
+      <h3>Blood Pressure</h3><div>{{ patient.name }}</div>
+    \` }) export class VitalsComponent {}`,
+  });
+  const discovery = createNavigatorProjectDiscovery({ projectRoot: root });
+  const inspect = async (allow) => {
+    const knowledge = await discovery.loadKnowledge(allow);
+    const byId = new Map(knowledge.features.map((feature) => [feature.id, feature]));
+    const leaf = knowledge.features.find(({ name }) => name === 'Blood Pressure');
+    return { knowledge, ancestors: sourceParents(leaf, byId).map(({ name }) => name) };
+  };
+  const { knowledge, ancestors } = await inspect(() => true);
+  assert.deepEqual(ancestors, ['Vitals', 'Examination', 'Encounter']);
+  assert.deepEqual((await inspect(({ name }) => name !== 'Examination')).ancestors, ['Vitals']);
+  assert.doesNotMatch(JSON.stringify(knowledge), /app-vitals|patient\.name|encounter-view\.html/);
+  assert.ok(knowledge.features.every((feature) => !feature.workflows && !feature.location));
 });
 
 test('requires strict authorization on every request and hides denied related labels', async (context) => {

@@ -1,0 +1,45 @@
+{
+  "id": "ehr-patient-appointment-add",
+  "workflowId": "ehr-patient-appointment-form",
+  "name": "Add an Appointment from the Patient Record",
+  "permission": "scheduler_edit",
+  "typedDemo": true,
+  "aliases": [
+    "add appointment from patient record",
+    "add appointment from the patient record",
+    "add an appointment from patient record",
+    "add appointment from patient chart",
+    "add an appointment from the patient chart",
+    "book appointment from patient record"
+  ],
+  "description": "Open the New Appointment form for the selected chart.",
+  "deniedMessage": "Open one authorized patient chart to demo its New Appointment form.",
+  "result": "The New Appointment form is open.",
+  "availableWhen": {
+    "selector": "patient-content:has(.patient-nav:not([hidden]) a[role='tab']:not([aria-disabled='true']))"
+  },
+  "dialog": { "selector": "ngb-modal-window" },
+  "steps": [
+    {
+      "id": "appointments",
+      "label": "Appointments",
+      "instruction": "Opening Appointments.",
+      "target": {
+        "selector": "patient-content .patient-nav a[role='tab']:not([aria-disabled='true'])",
+        "text": "Appointments"
+      },
+      "opens": { "selector": "patient-content rpt-appointments" }
+    },
+    {
+      "id": "add",
+      "label": "Add",
+      "instruction": "Opening the New Appointment form.",
+      "target": { "selector": "patient-content rpt-appointments button#btn_add_patient_appointment", "text": "Add" },
+      "opens": {
+        "scope": "dialog",
+        "selector": "appointment-popup",
+        "contains": { "selector": ".mx-modal-title", "text": "New Appointment" }
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import demos from './demos.config.json' with { type: 'json' };
 import explainers from './explainers.config.json' with { type: 'json' };
 import combos from './combos.config.json' with { type: 'json' };
 import packaged from '../ehr-automatic/catalogue.workflows.json' with { type: 'json' };
+import liveScribe from '../../projects/auto-navigator/src/lib/ehr-scribe-live.json' with { type: 'json' };
 
 const catalogue = { demos, explainers, combos };
 const narration = createConfiguredNarration(catalogue, 'Maximus EHR');
@@ -27,6 +28,18 @@ test('uses approved module context for shared labels and prefers an explicitly n
   assert.equal(await resolve('Where is the New button?', letters), 'Explain New in Letters.');
   assert.equal(await resolve('New in Tasks', letters), 'Explain New in Tasks.');
   assert.equal(await resolve('New', undefined), 'Explain New.');
+  const encounters = {
+    modules: [],
+    features: [
+      { id: 'encounter', name: 'Encounter' },
+      { id: 'examination', name: 'Examination', relatedFeatureIds: ['encounter'] },
+      { id: 'vitals', name: 'Vitals', relatedFeatureIds: ['examination'] },
+    ],
+  };
+  assert.equal(await sanitize('Encounter Examination mein Vitlas kahan hai?', {}, signal, undefined,
+    { knowledge: encounters }), 'Where is Vitals in Examination within Encounter?');
+  assert.equal(await sanitize('Show the inner tabs in Encounter', {}, signal, undefined,
+    { knowledge: encounters }), 'Explain the inner tabs and sections in Encounter.');
 });
 
 test('recognizes full module requests and approves host catalogue tutorial narration', () => {
@@ -73,7 +86,7 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
     if (url.pathname.endsWith('/introspect')) return Response.json({ active: true, user_id: 17 });
     assert.equal(url.searchParams.get('user_id'), '17');
     return Response.json(headers.Authorization === 'Bearer registration'
-      ? [{ right_key: 'patient_edit' }] : []);
+      ? [{ right_key: 'patient_edit' }] : headers.Authorization === 'Bearer scribe' ? [{ right_key: 'ai_assistant' }] : []);
   };
   const provider = t.mock.method(globalThis, 'fetch', async (url) => {
     if (url.endsWith('/audio/transcriptions')) return Response.json({ text: 'Thank you!' });
@@ -87,7 +100,9 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
     else process.env.AUTO_NAVIGATOR_OPENAI_API_KEY = prior;
   });
   const handle = createEhrNavigatorHandler({
-    apiBase: new URL('https://ehr.example/'), projectRoot: process.cwd(), catalogue, upstream,
+    apiBase: new URL('https://ehr.example/'), projectRoot: process.cwd(),
+    catalogue: { ...catalogue, demos: [...demos, ...packaged.demos.filter(({ preview }) => preview?.id === 'ai-scribe-demo')] },
+    upstream,
     createNavigatorProjectAssistant, createNavigatorProjectDiscovery,
   });
   const send = (token, text) => handle(new Request('https://localhost:4361/api/navigator/speech', {
@@ -107,6 +122,9 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
   assert.equal(await (await send('viewer', greeting)).text(), 'mock audio');
   assert.equal((await send('viewer', 'An arbitrary opening line.')).status, 403);
   assert.equal(provider.mock.calls.length, 2);
+  const liveLine = liveScribe.steps[1].instruction;
+  assert.equal((await send('viewer', liveLine)).status, 403);
+  assert.equal(await (await send('scribe', liveLine)).text(), 'mock audio');
   const form = new FormData();
   form.append('audio', new Blob(['synthetic'], { type: 'audio/webm' }), 'question.webm');
   const transcript = await handle(new Request('https://localhost:4361/api/navigator/transcribe', {
@@ -114,5 +132,5 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
   }));
   assert.deepEqual(await transcript.json(), { text: 'thank you' });
   assert.equal(await (await send('viewer', 'You’re welcome! What else would you like to see?')).text(), 'mock audio');
-  assert.equal(provider.mock.calls.length, 4);
+  assert.equal(provider.mock.calls.length, 5);
 });

@@ -173,7 +173,7 @@ it('runs the requested Scheduler module from its unopened tab through the closin
   expect(say).toHaveBeenLastCalledWith('The Scheduler tutorial is complete.', true);
 });
 
-it('runs the registered AI Scribe practice demo from opening the preview through draft review', async () => {
+it('opens the real Scribe chooser from the chart without clicking the recording entry', async () => {
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
     return { length: this.hidden ? 0 : 1 } as DOMRectList;
   });
@@ -192,6 +192,26 @@ it('runs the registered AI Scribe practice demo from opening the preview through
   await expect(explain()).resolves.toMatchObject({ intent: 'unsupported' });
   expect(document.querySelector('[data-ehr-scribe-preview]')).toBeNull();
   allowed = true;
+  await expect(explain()).resolves.toMatchObject({ intent: 'clarification',
+    explanation: expect.stringContaining('authorized patient chart') });
+  document.body.innerHTML = `<patient-content><div class="status"><button type="button">
+    <img src="/assets/images/icons/ico_ai.svg" alt="" />
+  </button></div></patient-content>`;
+  const chart = document.querySelector('patient-content')!;
+  const record = vi.fn();
+  chart.querySelector('button')!.addEventListener('click', () => {
+    chart.insertAdjacentHTML('beforeend', `<div class="aiq-panel"><ai-assistant-main-nav>
+      <div class="aim-main"><button type="button" class="mx-actioncard">
+      <span class="mx-actioncard-title">Generate Clinical Notes</span></button></div>
+    </ai-assistant-main-nav></div>`);
+    const assistant = chart.querySelector('ai-assistant-main-nav')!;
+    assistant.querySelector('button')!.addEventListener('click', () => {
+      assistant.innerHTML = `<ai-encounter-note-generator-main>
+        <button type="button" aria-label="Open AI Scribe">AI Scribe</button>
+      </ai-encounter-note-generator-main>`;
+      assistant.querySelector('button')!.addEventListener('click', record);
+    });
+  });
   const decision = await explain();
   const approved = await knowledge();
   const feature = approved.features.find(({ id }) => id === decision.featureId)!;
@@ -209,13 +229,75 @@ it('runs the registered AI Scribe practice demo from opening the preview through
     confirm: async () => false, stop: () => {}, canAcceptInput: () => true, say: async () => {},
     setPhase: () => {}, reportObservationFailure: () => {}, verified: (id) => verified.push(id),
   }, feature, workflow);
-  expect(verified).toEqual(['open', 'detail-0', 'detail-1', 'detail-2', 'detail-3']);
-  const draft = document.querySelector<HTMLElement>('[data-ehr-scribe-draft]')!;
-  expect(draft.hidden).toBe(false);
-  expect(draft.textContent).toContain('follow-up appointment');
+  expect(verified).toEqual(['assistant', 'notes', 'scribe-entry']);
+  expect(chart.querySelector('button[aria-label="Open AI Scribe"]')).not.toBeNull();
+  expect(record).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-ehr-scribe-preview]')).toBeNull();
 });
 
-it('has no built-in EHR paths and reads catalogue inventory without creating actions', async () => {
+it('opens the selected chart appointment form, fills explicit fields, and leaves Save untouched', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return { length: this.hidden || this.closest('[hidden]') ? 0 : 1 } as DOMRectList;
+  });
+  const { signal } = new AbortController();
+  const { hostBridge: host, providers } = createEhrNavigator({
+    document, applicationName: 'Maximus EHR', discover: false, isAuthenticated: () => true,
+    hasPermission: (permission) => permission === 'scheduler_edit',
+  });
+  document.body.innerHTML = `<patient-content>
+    <div class="patient-nav"><a role="tab" aria-selected="false">Appointments</a></div>
+    <rpt-appointments hidden><button type="button" id="btn_add_patient_appointment">Add</button></rpt-appointments>
+  </patient-content>`;
+  const chart = document.querySelector('patient-content')!;
+  const tab = chart.querySelector('a')!;
+  const list = chart.querySelector<HTMLElement>('rpt-appointments')!;
+  const submit = vi.fn();
+  tab.addEventListener('click', () => {
+    tab.setAttribute('aria-selected', 'true');
+    list.hidden = false;
+  });
+  list.querySelector('button')!.addEventListener('click', () => {
+    document.body.insertAdjacentHTML('beforeend', `<ngb-modal-window><appointment-popup>
+      <h4 class="mx-modal-title">New Appointment</h4><form>
+      <input formcontrolname="dpAppDate" />
+      <select formcontrolname="cmbLocation"><option value="">Choose</option><option value="loc">Test Clinic</option></select>
+      <select formcontrolname="cmbProvider"><option value="">Choose</option><option value="p">Test Provider</option></select>
+      <select formcontrolname="cmbDuration"><option value="15">15 Minutes</option><option value="30">30 Minutes</option></select>
+      <button type="submit">Save</button></form></appointment-popup></ngb-modal-window>`);
+    document.querySelector('form')!.addEventListener('submit', submit);
+    const location = document.querySelector('[formcontrolname="cmbLocation"]')!;
+    const provider = document.querySelector('[formcontrolname="cmbProvider"]')!;
+    const duration = document.querySelector('[formcontrolname="cmbDuration"]')!;
+    location.addEventListener('change', () => {
+      provider.innerHTML = '<option value="">Choose</option><option value="p">Test Provider</option>';
+    });
+    provider.addEventListener('change', () => {
+      duration.innerHTML = '<option value="15">15 min</option><option value="30">30 min</option>';
+    });
+  });
+  const request = 'Add an Appointment from the Patient Record with date=2027-01-15, location=Test Clinic, provider=Test Provider, duration=30';
+  const decision = await providers!.brain!.explain({ request, mode: 'guide', applicationName: 'Maximus EHR',
+    manualKnowledge: true, context: {}, features: [] }, signal);
+  expect(decision).toMatchObject({ intent: 'workflow', workflowId: 'ehr-patient-appointment-form' });
+  const knowledge = () => host.loadKnowledge(signal);
+  const approved = await knowledge();
+  const feature = approved.features.find(({ id }) => id === decision.featureId)!;
+  const workflow = verifiedPresentationDemo(approved, host, feature)!;
+  await runWalkthrough({
+    id: 'appointment', mode: 'demo', presentationDemo: true, signal, host, document, knowledge,
+    whenReady: (operation) => Promise.resolve(operation()),
+    control: ({ controlId }) => host.getControl(controlId), presentStep: () => {}, clearStep: () => {},
+    confirm: async () => false, stop: () => {}, canAcceptInput: () => true, say: async () => {},
+    setPhase: () => {}, reportObservationFailure: () => {},
+  }, feature, workflow);
+  await expect(host.fillDemoDraft!(workflow.id, request, signal)).resolves.toContain('Filled date, location, provider, duration.');
+  const values = [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('appointment-popup [formcontrolname]')]
+    .map((field) => field.value);
+  expect(values).toEqual(['01/15/2027', 'loc', 'p', '30']);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('has no built-in EHR paths for unauthorized requests and reads catalogue inventory without creating actions', async () => {
   const stop = new AbortController().signal;
   const defaults = { document, applicationName: 'Maximus EHR', isAuthenticated: () => true, discover: false };
   const empty = createEhrNavigator(defaults);

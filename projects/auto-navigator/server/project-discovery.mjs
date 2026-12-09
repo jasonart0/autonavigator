@@ -132,7 +132,7 @@ function inspectTemplate(html) {
     if (!caption) continue;
     const tab = tag === 'mat-tab' || /\bngbNavLink\b|(?:^|\s)role\s*=\s*['"]tab['"](?=\s|\/|$)/i.test(attributes);
     if (tab && item) item.label = caption;
-    if (labels.size < 30 || tab)
+    if (labels.has(caption) || labels.size < 30 || (tab && labels.size < 80))
       labels.set(caption, { parent, tab: tab || labels.get(caption)?.tab });
   }
   return { labels, children };

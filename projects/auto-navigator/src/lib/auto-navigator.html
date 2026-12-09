@@ -166,7 +166,7 @@
       }
       <div class="anv-request-footer">
         <ng-container [ngTemplateOutlet]="microphoneStatus" />
-        <kbd title="Ctrl or Command + Enter">⌘ Enter</kbd>
+        <kbd title="Enter to send, Shift + Enter for a new line">Enter</kbd>
         <button class="anv-primary anv-explain" type="submit" [disabled]="!canExplain()">
           <ng-container [ngTemplateOutlet]="sparkles" /> {{ submitLabel }}
         </button>
@@ -513,8 +513,8 @@
   </section>
 }
 @if (dialogEnabled() && feedback()) {
-  <section class="anv-panel anv-feedback" role="dialog" aria-label="Explanation feedback">
-    <h2>Was this explanation helpful?</h2>
+  <section class="anv-panel anv-feedback" role="dialog" [attr.aria-label]="liveNavigationOnly ? 'Live demo result' : 'Explanation feedback'">
+    <h2>{{ liveNavigationOnly ? 'Live demo' : 'Was this explanation helpful?' }}</h2>
     @if (presentationRecap()) {
       <p>{{ presentationRecap() }}</p>
     }
@@ -524,14 +524,14 @@
     @if (voiceNotice()) {
       <p class="anv-notice">{{ voiceNotice() }}</p>
     }
-    @if (manualSources().length) {
+    @if (!liveNavigationOnly && manualSources().length) {
       <details>
         <summary>Manual sections consulted</summary>
         <ul>
           @for (source of manualSources(); track source) { <li>{{ source }}</li> }
         </ul>
       </details>
-    } @else if (manualExpected()) {
+    } @else if (!liveNavigationOnly && manualExpected()) {
       <p>No matching manual section was used for this answer.</p>
     }
     @if (topicChoices(); as choices) {

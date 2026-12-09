@@ -24,6 +24,14 @@ export function safeText(value: unknown, limit = 2500): string | undefined {
     : undefined;
 }
 
+/** A draft demo cannot commit a form, even when a save is implemented as a plain button. */
+export function finalizesDemo(element: HTMLElement): boolean {
+  if (element.matches('button[type="submit"], input[type="submit"], button[type="reset"], input[type="image"]') ||
+      (element instanceof HTMLButtonElement && !!element.form && element.type !== 'button')) return true;
+  const label = [element.getAttribute('aria-label'), element.textContent, element.getAttribute('title')].join(' ');
+  return /\b(?:save|submit|book|confirm|finish|send|delete|sign|publish|check\s*in|check\s*out)\b/i.test(label);
+}
+
 const identifier = /^[a-zA-Z0-9_-]{1,80}$/;
 const risks = new Set(['read', 'record', 'save', 'submit', 'send', 'modify']);
 

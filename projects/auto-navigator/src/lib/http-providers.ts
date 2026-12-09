@@ -57,6 +57,12 @@ export function createNavigatorHttpProviders(
       if (response.status === 403) throw Object.assign(error, { code: 'NAVIGATOR_FORBIDDEN' });
       if (response.status === 413) throw Object.assign(error, { code: 'NAVIGATOR_REQUEST_TOO_LARGE' });
     }
+    if (route === 'explain') {
+      if (code === 'NAVIGATOR_PRIVATE_QUESTION') throw Object.assign(error, { code });
+      if (response.status === 401) throw Object.assign(error, { code: 'NAVIGATOR_SIGN_IN' });
+      if (response.status === 403) throw Object.assign(error, { code: 'NAVIGATOR_FORBIDDEN' });
+      if (response.status === 413) throw Object.assign(error, { code: 'NAVIGATOR_REQUEST_TOO_LARGE' });
+    }
     if (response.status === 429) throw Object.assign(error, { code: 'NAVIGATOR_RATE_LIMIT' });
     throw error;
   }

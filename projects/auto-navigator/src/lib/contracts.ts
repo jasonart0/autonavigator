@@ -212,6 +212,8 @@ export interface NavigatorHostBridge {
     action: NavigatorActionContext,
     signal: AbortSignal,
   ): Promise<NavigatorCompletion | null>;
+  /** Fill a verified demo draft in-place without submitting it. Request values stay local. */
+  fillDemoDraft?(workflowId: string, request: string, signal: AbortSignal): Promise<string | undefined>;
   cancel?(sessionId: string): void;
   onAccessChanged?(refresh: () => void): () => void;
   /** Notify Navigator when catalogue content or its version changes. */
@@ -239,6 +241,10 @@ export interface NavigatorConfig {
   screenGuideRoot?: () => HTMLElement | null;
   /** Host-approved container for main tabs in a read-only manual demo. */
   manualNavigationRoot?: () => HTMLElement | null;
+  /** Allow read-only navigation of exact named ARIA tabs inside the configured EHR roots. */
+  navigateNamedTabs?: boolean;
+  /** Run verified live navigation without instruction-only answers or generated recaps. */
+  liveNavigationOnly?: boolean;
   /** Observe registered controls within the current authorized SPA workspace. */
   observation?: NavigatorObservation;
   /** Preload knowledge and prepare eligible registered workflows after authentication. */

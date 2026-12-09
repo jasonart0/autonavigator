@@ -8,8 +8,9 @@ interface ManualNavigation {
   workspace(): HTMLElement | null;
   signal: AbortSignal;
   authorized(): boolean;
-  describe: NonNullable<NavigatorHostBridge['describeManualNavigationControl']>;
-  execute: NonNullable<NavigatorHostBridge['executeManualNavigation']>;
+  describe?: NavigatorHostBridge['describeManualNavigationControl'];
+  execute?: NavigatorHostBridge['executeManualNavigation'];
+  semanticTabs?: boolean;
   whenReady<T>(operation: () => T): Promise<Awaited<T>>;
   present(control: HTMLElement, instruction: string, index: number): void;
   say(text: string): Promise<void>;
@@ -30,7 +31,7 @@ function visible(element: HTMLElement): boolean {
     element.ownerDocument.defaultView?.getComputedStyle(element).visibility !== 'hidden';
 }
 
-function findTab(roots: readonly (HTMLElement | null)[], label: string, describe: ManualNavigation['describe']): HTMLElement | undefined {
+function findTab(roots: readonly (HTMLElement | null)[], label: string, run: ManualNavigation): HTMLElement | undefined {
   const candidates = new Set<HTMLElement>();
   const variants = new Set<HTMLElement>();
   for (const root of roots) {
@@ -49,8 +50,11 @@ function findTab(roots: readonly (HTMLElement | null)[], label: string, describe
         const destination = element.ownerDocument.getElementById(element.getAttribute('aria-controls') ?? '');
         if (!destination || !group.contains(destination)) continue;
       }
-      const mapping = describe(element);
-      const text = mapping && /^[a-zA-Z0-9_-]{1,80}$/.test(mapping.id) && normalize(safeText(mapping.label, 140) ?? '');
+      const mapping = run.describe?.(element);
+      const registered = mapping && /^[a-zA-Z0-9_-]{1,80}$/.test(mapping.id);
+      const name = registered ? mapping.label : run.semanticTabs && element.matches(navigationTab)
+        ? element.getAttribute('aria-label') || element.textContent : undefined;
+      const text = normalize(safeText(name, 140) ?? '');
       if (text && text === label) candidates.add(element);
       else if (text && (text === `${label}s` || label === `${text}s`)) variants.add(element);
     }
@@ -97,14 +101,14 @@ export async function runManualNavigation(run: ManualNavigation, path: readonly 
   let panel: HTMLElement | undefined;
   const roots = () => panel ? [panel] : [run.root(), run.workspace()];
   const canProceed = () => run.authorized() && ![...run.document.querySelectorAll<HTMLElement>(blocked)].some(visible);
-  const find = (label: string) => findTab(roots(), label, run.describe);
-  const inner = labels.length > 1 && findTab([run.workspace()], normalize(labels.at(-1)!), run.describe);
+  const find = (label: string) => findTab(roots(), label, run);
+  const inner = labels.length > 1 && findTab([run.workspace()], normalize(labels.at(-1)!), run);
   // The host's active workspace can already contain the requested record's approved inner view.
   const start = inner && inner.matches(approvedView) ? labels.length - 1 : 0;
   for (let index = start; index < labels.length; index++) {
     const label = labels[index];
     const key = normalize(label);
-    if (!key || !canProceed() || /\b(?:save|submit|delete|send|sign|print|fax|export|merge|upload|logout)\b/i.test(key)) return label;
+    if (!key || !canProceed() || /\b(?:save|submit|delete|send|sign|print|fax|export|merge|upload|logout|record|transcribe)\b/i.test(key)) return label;
     const tab = find(key);
     const following = labels[index + 1];
     // An already-open record can expose the next exact tab without Navigator touching any record row.
@@ -120,10 +124,14 @@ export async function runManualNavigation(run: ManualNavigation, path: readonly 
     try {
       const executed = await bounded(run.signal, (cancel) => run.whenReady(async () => {
         if (!canProceed() || find(key) !== picked) return false;
-        const mapping = run.describe(picked);
-        if (!mapping || !/^[a-zA-Z0-9_-]{1,80}$/.test(mapping.id)) return false;
         cancel.throwIfAborted();
-        if (!panelFor(picked)) await run.execute(mapping.id, cancel);
+        if (panelFor(picked)) return true;
+        const mapping = run.describe?.(picked);
+        if (mapping && /^[a-zA-Z0-9_-]{1,80}$/.test(mapping.id) && run.execute)
+          await run.execute(mapping.id, cancel);
+        else if (run.semanticTabs && picked.matches(navigationTab))
+          picked.click();
+        else return false;
         return true;
       }));
       if (!executed) return label;

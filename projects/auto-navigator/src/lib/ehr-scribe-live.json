@@ -1,0 +1,37 @@
+{
+  "permission": "ai_assistant",
+  "typedDemo": true,
+  "description": "See the AI Scribe entry point in the open patient chart.",
+  "deniedMessage": "Open an authorized patient chart first to show the live AI Scribe screen.",
+  "intro": "Here is the live AI Scribe entry point.",
+  "outro": "The AI Scribe chooser is open. Select Open AI Scribe yourself only when you are ready for the recording and consent flow.",
+  "result": "The live AI Scribe chooser is visible. Recording has not been started by Navigator.",
+  "availableWhen": {
+    "selector": "patient-content:has(.status button img[src$='/ico_ai.svg'])"
+  },
+  "steps": [
+    {
+      "id": "assistant",
+      "label": "AI Clinical Assistant",
+      "instruction": "Open the AI Clinical Assistant in the current chart.",
+      "target": { "selector": "patient-content .status button:has(img[src$='/ico_ai.svg'])" },
+      "opens": { "selector": "patient-content .aiq-panel:not(.aiq-parked) ai-assistant-main-nav" }
+    },
+    {
+      "id": "notes",
+      "label": "Generate Clinical Notes",
+      "instruction": "Open Generate Clinical Notes to see the available note methods.",
+      "target": {
+        "selector": "patient-content .aiq-panel:not(.aiq-parked) ai-assistant-main-nav .aim-main button.mx-actioncard",
+        "contains": { "selector": ".mx-actioncard-title", "text": "Generate Clinical Notes" }
+      },
+      "opens": { "selector": "patient-content .aiq-panel:not(.aiq-parked) ai-encounter-note-generator-main button[aria-label='Open AI Scribe']" }
+    },
+    {
+      "id": "scribe-entry",
+      "label": "AI Scribe",
+      "instruction": "This AI Scribe card opens the transcript and recording flow. Review it here before starting.",
+      "target": { "selector": "patient-content .aiq-panel:not(.aiq-parked) ai-encounter-note-generator-main button[aria-label='Open AI Scribe']" }
+    }
+  ]
+}

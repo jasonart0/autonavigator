@@ -35,7 +35,7 @@ interface WalkthroughSession {
   confirm(message: string): Promise<boolean>;
   stop(): void;
   canAcceptInput(): boolean;
-  say(text: string, showText?: boolean, onAudioStart?: () => void): Promise<void>;
+  say(text: string, showText?: boolean, onAudioStart?: () => void, demoStep?: boolean): Promise<void>;
   setPhase(phase: 'waiting' | 'thinking'): void;
   reportObservationFailure(): void;
   refresh?(): void;
@@ -85,7 +85,7 @@ export async function runWalkthrough(
       const upcoming = workflow.steps[index + 1];
       const prepare = upcoming?.risk === 'read' && upcoming.allowDemo && upcoming.instruction !== step.instruction
         ? () => session.prefetch?.(upcoming.instruction) : undefined;
-      await session.say(step.instruction, true, prepare);
+      await session.say(step.instruction, true, prepare, true);
       before = revision();
     } else {
       const user = waitForTrustedAction(

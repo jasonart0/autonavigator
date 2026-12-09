@@ -82,7 +82,7 @@ async function setup(
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
       'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot' | 'manualNavigationRoot' |
-      'preparation' | 'observation' | 'deviceSelection'
+      'preparation' | 'observation' | 'deviceSelection' | 'navigateNamedTabs' | 'liveNavigationOnly'
     >;
   } = {},
 ) {
@@ -323,6 +323,44 @@ describe('Auto Navigator public integration', () => {
     fixture.detectChanges();
     const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
     expect(root.querySelector('section[aria-label="Screen guide setup"]')).toBeNull();
+  });
+
+  it('does not present an instruction-only answer in live navigation mode', async () => {
+    const feature = { id: 'reports', name: 'Reports', description: 'Review the available reports.' };
+    const { component, explain, bridge, voice } = await setup({
+      catalogue: { ...catalogue, features: [feature], modules: [] },
+      display: { liveNavigationOnly: true },
+      brain: { explain: async () => ({ intent: 'explanation', featureId: feature.id,
+        explanation: 'You should click this menu and enter a report.' }) },
+    });
+    await explain('Reports', 'guide');
+    expect(component.notice()).toContain('No verified live demo');
+    expect(component.narration()).not.toContain('click this menu');
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(voice).not.toHaveBeenCalled();
+  });
+
+  it('navigates to an exact named tab even when the prompt asks where it is', async () => {
+    let workspace: HTMLElement | null = null;
+    const feature = { id: 'reports', name: 'Reports', description: 'Review the available reports.' };
+    const { explain, region } = await setup({
+      catalogue: { ...catalogue, features: [feature], modules: [] },
+      display: { manualNavigationRoot: () => workspace, navigateNamedTabs: true },
+      brain: { explain: async () => ({ intent: 'explanation', featureId: feature.id }) },
+    });
+    workspace = region;
+    region.innerHTML = `<div role="tablist">
+      <button type="button" role="tab" aria-selected="false" aria-controls="reports-panel">Reports</button>
+    </div><section id="reports-panel" role="tabpanel" hidden>Report options</section>`;
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    const tab = region.querySelector('button')!;
+    tab.addEventListener('click', () => {
+      tab.setAttribute('aria-selected', 'true');
+      region.querySelector<HTMLElement>('#reports-panel')!.hidden = false;
+    });
+    await explain('Reports kahan hai?', 'guide');
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(region.querySelector<HTMLElement>('#reports-panel')!.hidden).toBe(false);
   });
 
   it('turns a manual-grounded Show me request into a verified inner demo', async () => {
@@ -753,6 +791,32 @@ describe('Auto Navigator public integration', () => {
     expect(root.querySelector('.anv-navigator')).toBeNull();
     expect(host.style.getPropertyValue('--anv-brand-primary')).toBe('#1C75BC');
     expect(host.lang).toBe('en-US');
+  });
+
+  it('sends a prompt with Enter and preserves multiline input and IME composition', async () => {
+    const { fixture, component } = await setup();
+    const explain = vi.spyOn(component, 'explain').mockResolvedValue(undefined);
+    component.open();
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    const input = root.querySelector('textarea')!;
+    const pressEnter = (options: KeyboardEventInit = {}) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, ...options }));
+
+    expect(pressEnter()).toBe(false);
+    expect(explain).not.toHaveBeenCalled();
+    input.value = 'Show me Scheduler';
+    input.dispatchEvent(new Event('input'));
+    expect(pressEnter({ shiftKey: true })).toBe(true);
+    expect(pressEnter({ isComposing: true })).toBe(true);
+    expect(pressEnter({ repeat: true })).toBe(false);
+    expect(explain).not.toHaveBeenCalled();
+
+    expect(pressEnter()).toBe(false);
+    expect(explain).toHaveBeenCalledOnce();
+    expect(pressEnter({ ctrlKey: true })).toBe(false);
+    expect(pressEnter({ metaKey: true })).toBe(false);
+    expect(explain).toHaveBeenCalledTimes(3);
   });
 
   it('puts dictation in the input for review without submitting a request', async () => {

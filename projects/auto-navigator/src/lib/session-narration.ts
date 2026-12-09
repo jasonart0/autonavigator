@@ -49,6 +49,7 @@ export class SessionNarration {
     session: AbortSignal,
     whenReady: <T>(operation: () => T) => Promise<Awaited<T>>,
     onAudioStart?: () => void,
+    demoStep = false,
   ): Promise<void> {
     await whenReady(() => this.text.set(text));
     const provider = this.provider;
@@ -146,14 +147,15 @@ export class SessionNarration {
     }
     await whenReady(() => this.phase.set('waiting'));
     if (showText) {
+      const words = text.trim().split(/\s+/).length;
+      const captionDelay = demoStep
+        ? Math.min(1000, Math.max(250, (words * 75) / this.rate()))
+        : Math.min(3000, Math.max(650, (words * 150) / this.rate()));
       await bounded(
         session,
         (signal) =>
           new Promise<void>((resolve) => {
-            const timer = setTimeout(
-              resolve,
-              Math.min(3000, Math.max(650, (text.split(/\s+/).length * 150) / this.rate())),
-            );
+            const timer = setTimeout(resolve, captionDelay);
             signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
           }),
         5000,

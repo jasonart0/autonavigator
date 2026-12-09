@@ -40,5 +40,9 @@ export function brainErrorMessage(error: unknown): string {
     return 'Navigator is receiving too many requests. Try again shortly.';
   if (code === 'NAVIGATOR_MANUAL_UNAVAILABLE')
     return 'The host manual could not be loaded. Check the backend manual configuration and try again.';
+  if (code === 'NAVIGATOR_SIGN_IN') return 'Sign in again on this app URL to use Navigator.';
+  if (code === 'NAVIGATOR_FORBIDDEN') return 'Your current session does not have access to this Navigator request.';
+  if (code === 'NAVIGATOR_PRIVATE_QUESTION') return 'Use a product question without private information.';
+  if (code === 'NAVIGATOR_REQUEST_TOO_LARGE') return 'Navigator could not send this request. Try a shorter question.';
   return 'The host assistant is unavailable. Try again or contact your administrator.';
 }

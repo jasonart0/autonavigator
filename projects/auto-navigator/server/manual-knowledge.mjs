@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
-const common = new Set('a an the of in how to do does i is it for and show me explain use work works can you please what where all every inner deep nested full complete feature features tab tabs option options section sections module modules available detail details demo demonstrate through overview ka ke ki mein andr andar dikhao karo'.split(' '));
+const common = new Set('a an the of in within how to do does i is it for and show me explain use work works can you please what where all every inner deep nested full complete feature features tab tabs option options section sections module modules available detail details demo demonstrate through overview ka ke ki mein andr andar dikhao karo kahan kaha kidhar kese kaise sab sare saare tamam'.split(' '));
 const tokens = (text) => text.toLowerCase().replace(/\b[a-z](?:\.[a-z]){2,}\b/g, (value) => value.replace(/\./g, ''))
   .match(/[\p{L}\p{N}]+/gu) ?? [];
 const searchTokens = (text) => tokens(text).filter((word) => word.length > 1 && !common.has(word))
@@ -13,7 +13,9 @@ function differsByOne(left, right) {
   const offset = [...left].findIndex((char, index) => char !== right[index]);
   if (offset < 0) return right.length === left.length + 1;
   return left.slice(offset + Number(left.length >= right.length)) ===
-    right.slice(offset + Number(right.length >= left.length));
+    right.slice(offset + Number(right.length >= left.length)) ||
+    (left.length === right.length && left[offset] === right[offset + 1] &&
+      left[offset + 1] === right[offset] && left.slice(offset + 2) === right.slice(offset + 2));
 }
 const sensitive = /\b(?:sk-(?:proj-)?[\w-]{16,}|Bearer\s+\S+|\d{3}-\d{2}-\d{4}\b)|[\w.+-]+@[\w.-]+\.\w+/i;
 
@@ -23,12 +25,19 @@ export const manualFeature = { id: 'navigator-manual-help', name: 'User Manual',
 /** Scope signals only. The raw question stays on the host. */
 export function wantsManualOverview(question) {
   return /\b(?:all|every|full|complete|deep|in-depth|overview)\b/i.test(question) ||
-    /\b(?:inner|nested)\s+(?:tabs|views|sections|modules|options|features)\b/i.test(question);
+    /\b(?:inner|nested|sab|sare|saare|tamam)\s+(?:tabs|views|sections|modules|options|features)\b/i.test(question);
 }
 
 const words = (value) => ' ' + tokens(value).join(' ') + ' ';
 const namedViews = (text) => [...text.matchAll(/^\d+\.\s+([^\n]{2,80}?)\s+[-–—]\s+/gm)]
   .map((match) => match[1].replace(/[*`]/g, '').trim()).filter((label) => words(label) !== '  ');
+
+export function matchesManualView(label, question) {
+  const labelTerms = searchTokens(label);
+  return !!labelTerms.length && (words(question).includes(words(label)) ||
+    (labelTerms.length === 1 && labelTerms[0].length >= 5 &&
+      searchTokens(question).some((term) => differsByOne(term, labelTerms[0]))));
+}
 
 export function manualNavigation(text, question = '') {
   const path = /^[ \t]*\**(?:navigation(?: path)?|menu path):\**[ \t]*(.+)$/im.exec(text)?.[1];
@@ -36,8 +45,7 @@ export function manualNavigation(text, question = '') {
   const labels = path.split(/>|→/).map((label) => label.replace(/[*`]/g, '').trim().slice(0, 140))
     .filter(Boolean).slice(0, 8);
   // A numbered glossary may document child views under a shared path.
-  const request = words(question);
-  const items = namedViews(text).filter((label) => terms(label).size && request.includes(words(label)));
+  const items = namedViews(text).filter((label) => matchesManualView(label, question));
   const matches = [...new Set(items)].filter((label) => !items.some((other) =>
     other !== label && words(other).includes(words(label))));
   const [child] = matches;
@@ -116,9 +124,10 @@ export function createManualKnowledge({ source, autoRefresh = true }) {
     const ranked = sections.filter(({ titleTerms, parentTerms }) => !focus || titleTerms.has(focus) || parentTerms.has(focus))
       .flatMap(({ heading, text, position, titleTerms, parentTerms, bodyTerms, views }) => {
         const headingHits = [...query].filter((term) => titleTerms.has(term) || parentTerms.has(term));
-        const named = views.some((label) => request.includes(label));
+        const named = views.some((label) => request.includes(label) || matchesManualView(label, question));
         const shared = [...query].filter((term) => titleTerms.has(term) || parentTerms.has(term) || bodyTerms.has(term));
-        if ((!headingHits.length && !named) || shared.length < Math.min(query.size, 2)) return [];
+        const exactHitsRequired = Math.min(query.size, 2) - Number(named);
+        if ((!headingHits.length && !named) || shared.length < exactHitsRequired) return [];
         if (query.size > 1 && headingHits.length < 2 && !named && !(focus && structural.test(heading)) &&
             !` ${searchTokens(text).join(' ')} `.includes(` ${phrase} `)) return [];
         const score = shared.reduce((total, term) => total +

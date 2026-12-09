@@ -1,5 +1,5 @@
 import { createNavigatorProjectDiscovery, sourceParents } from './project-discovery.mjs';
-import { createManualKnowledge, manualFeature, wantsManualOverview } from './manual-knowledge.mjs';
+import { createManualKnowledge, manualFeature, matchesManualView, wantsManualOverview } from './manual-knowledge.mjs';
 
 const maxJsonBytes = 64 * 1024;
 const maxAudioBodyBytes = 4 * 1024 * 1024 + 16 * 1024;
@@ -46,7 +46,7 @@ async function readBody(request, limit) {
 const words = (text) => text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 const ignoredWords = new Set([
   'a', 'an', 'app', 'can', 'do', 'does', 'explain', 'find', 'for', 'how', 'i', 'in', 'is', 'it',
-  'me', 'of', 'show', 'the', 'to', 'use', 'what', 'where', 'with', 'work', 'works',
+  'me', 'of', 'show', 'the', 'to', 'use', 'what', 'where', 'with', 'within', 'work', 'works',
 ]);
 const stem = (word) => word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
 const moduleKey = (name) => words(name).join(' ');
@@ -135,6 +135,30 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule) {
     .sort((a, b) => b.score - a.score)
     .slice(0, 40)
     .map(({ featureMetadata }) => featureMetadata);
+}
+
+function localExplanation(features, question, manualSections, overview) {
+  if (manualSections?.length) {
+    const explanation = manualSections.slice(0, overview ? 5 : 1).map(({ heading, text }) => {
+      const lines = text.split('\n').filter((line) => !/^\**(?:navigation(?: path)?|menu path):/i.test(line));
+      const excerpt = lines.slice(0, overview ? 2 : 4).join('\n');
+      return excerpt ? `${heading}\n${excerpt}` : heading;
+    }).join('\n\n').slice(0, 1800);
+    return { intent: 'recommendation', featureId: manualFeature.id, explanation };
+  }
+  const phrase = ` ${moduleKey(question)} `;
+  const [match, other] = features.filter(({ name }) => phrase.includes(` ${moduleKey(name)} `));
+  if (!match || (other && moduleKey(match.name) === moduleKey(other.name) &&
+      !match.sourceParents?.some((name) => phrase.includes(` ${moduleKey(name)} `) &&
+        !other.sourceParents?.includes(name)))) return;
+  const parents = match.sourceParents?.slice(0, 3).join(', ');
+  const options = match.options?.slice(0, 6).join(', ');
+  return { intent: 'explanation', featureId: match.id, explanation: [
+    match.description,
+    parents && `Related areas in the app source: ${parents}.`,
+    options && `Indexed tabs or controls: ${options}.`,
+    'Live availability depends on your current screen and access.',
+  ].filter(Boolean).join(' ') };
 }
 
 export function createProjectAssistant(options, openAI) {
@@ -253,6 +277,13 @@ export function createProjectAssistant(options, openAI) {
         }
         const manualOnly = route === 'explain' && approved === undefined && !!manualSections?.length;
         if (manualOnly) approved = `Explain the documented topic: ${manualSections[0].heading}.`;
+        const documented = manualSections?.[0];
+        const view = documented?.path?.at(-1);
+        if (view && typeof approved === 'string' && !manualOverview &&
+            !matchesManualView(view, approved) && matchesManualView(view, input.request)) {
+          const target = `${view} in the documented section ${documented.heading}`;
+          approved = /^where\b/i.test(approved) ? `Where is ${target}?` : `Explain ${target}.`;
+        }
         if (route === 'explain' && approved === undefined)
           return reply(manualOverview && manual
             ? { intent: 'clarification', explanation: 'Which module should I cover, including its inner tabs and options?' }
@@ -285,17 +316,24 @@ export function createProjectAssistant(options, openAI) {
         const manualOption = { ...manualFeature, moduleNames: [], workflows: [], hasLocation: false };
         const features = manualOnly ? [manualOption] : toProviderFeatures(knowledge, approved, hint, activeModule);
         if (!manualOnly && manualSections?.length) features.push(manualOption);
-        const decision = await openAI().explain({
-          request: approved.trim(),
-          applicationName,
-          applicationDescription: 'Help users learn how to use the app. Base your answers on the supplied product information.',
-          catalogueVersion: knowledge.version,
-          mode: 'guide',
-          context: activeModule ? { moduleName: activeModule.name } : {},
-          manualSections: manualSections?.map(({ heading, text }) => ({ heading, text })),
-          manualOverview: manualOverview && !!manualSections?.length,
-          features,
-        }, signal);
+        let decision;
+        try {
+          decision = await openAI().explain({
+            request: approved.trim(),
+            applicationName,
+            applicationDescription: 'Help users learn how to use the app. Base your answers on the supplied product information.',
+            catalogueVersion: knowledge.version,
+            mode: 'guide',
+            context: activeModule ? { moduleName: activeModule.name } : {},
+            manualSections: manualSections?.map(({ heading, text }) => ({ heading, text })),
+            manualOverview,
+            features,
+          }, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          decision = localExplanation(features, approved, manualSections, manualOverview);
+          if (!decision) throw error;
+        }
         return reply(manualSections?.length && decision.explanation &&
           (decision.intent === 'explanation' || decision.intent === 'recommendation') ? {
           ...decision, manualGrounded: true, manualTopic: manualSections[0].heading,

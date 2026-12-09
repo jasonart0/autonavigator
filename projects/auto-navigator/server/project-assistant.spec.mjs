@@ -13,7 +13,7 @@ async function project(context) {
   await mkdir(app, { recursive: true });
   await writeFile(join(app, 'scheduling.component.ts'), `
     import { Component } from '@angular/core';
-    @Component({ selector: 'app-scheduling', template: '<p>Made-up sample</p>' })
+      @Component({ selector: 'app-scheduling', templateUrl: './scheduling.component.html' })
     export class SchedulingComponent {}
     const privateExample = 'PRIVATE_SOURCE_SENTINEL';
   `);
@@ -78,6 +78,8 @@ Complete the referral form.`);
   const search = createManualKnowledge({ source });
   const signal = new AbortController().signal;
   assert.deepEqual((await search('Show me Vitals', signal))[0].path,
+    ['Left Menu', 'Encounters', 'Open the encounter', 'Vitals']);
+  assert.deepEqual((await search('Show me Vitlas', signal))[0].path,
     ['Left Menu', 'Encounters', 'Open the encounter', 'Vitals']);
   assert.deepEqual((await search('Explain all inner Encounter tabs', signal)).map(({ heading }) => heading).sort(),
     ['Encounter', 'Examination', 'History', 'Notes', 'Orders']);
@@ -155,6 +157,25 @@ test('builds fresh authorized knowledge and sends only scoped product evidence t
   assert.equal(decision.featureId, knowledge.features[0].id);
   assert.deepEqual(decision.manualSources, ['Scheduling']);
   assert.equal(fetchMock.mock.calls.length, 1);
+});
+
+test('answers from reviewed manual evidence when the AI provider fails', async (context) => {
+  const root = await project(context);
+  const source = join(root, 'nav.md');
+  await writeFile(source, '## Scheduling\n**Navigation:** Home > Scheduling\nUse the calendar to review the selected day.');
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: root, knowledge: { source },
+    authenticate: () => 'employee', allowFeature: () => true, sanitizeQuestion: (question) => question,
+    openAI: { apiKey: 'fake-openai-test-key' },
+  });
+  context.mock.method(globalThis, 'fetch', async () => { throw new Error('synthetic provider failure'); });
+  const response = await assistant.handle(makeRequest('explain', { request: 'Explain Scheduling' }));
+  assert.equal(response.status, 200);
+  const decision = await response.json();
+  assert.deepEqual(decision.manualPath, ['Home', 'Scheduling']);
+  assert.deepEqual(decision.manualSources, ['Scheduling']);
+  assert.match(decision.explanation, /review the selected day/);
+  assert.doesNotMatch(decision.explanation, /synthetic provider failure/);
 });
 
 test('blocks private questions, workflow selection and unapproved speech before contacting OpenAI', async (context) => {
