@@ -61,9 +61,23 @@ function declaredComponents(tokens) {
       if (tokens[end] === '(') level++;
       if (tokens[end] === ')') level--;
     }
+    const metadata = {};
+    if (kind === 'component') {
+      let depth = 0;
+      for (let index = i + 3; index < end - 1; index++) {
+        const key = tokens[index];
+        if (['{', '(', '['].includes(key)) depth++;
+        if (['}', ')', ']'].includes(key)) depth--;
+        if (depth !== 1 || !['selector', 'template', 'templateUrl'].includes(key) || tokens[index + 1] !== ':')
+          continue;
+        const value = tokens[index + 2];
+        if (value && /^(['"`])[\s\S]*\1$/.test(value) && !value.includes('${'))
+          metadata[key] = value.slice(1, -1);
+      }
+    }
     while (['export', 'default', 'abstract'].includes(tokens[end])) end++;
     const name = tokens[end] === 'class' ? tokens[end + 1] : undefined;
-    if (name && /^[A-Za-z][A-Za-z0-9_]{1,100}$/.test(name)) declarations.push({ kind, name });
+    if (name && /^[A-Za-z][A-Za-z0-9_]{1,100}$/.test(name)) declarations.push({ kind, name, ...metadata });
   }
   return declarations;
 }
@@ -81,22 +95,47 @@ function declaredRoutes(tokens) {
   return names;
 }
 
-function templateLabels(html) {
+function inspectTemplate(html) {
   const text = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  const labels = new Set();
-  for (const match of text.matchAll(/<(button|a|mat-tab|label|input|textarea|select|option)(?=\s|>)([^<>]{0,2500})>/gi)) {
-    const [opening, tag, attributes] = match;
+  const labels = new Map();
+  const children = new Map();
+  const list = [];
+  const content = [];
+  const captionTags = /^(?:button|a|label|option|h[1-6]|legend|summary)$/;
+  for (const match of text.matchAll(/<(\/?)([a-z][\w-]*)(?=\s|\/?>)((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    const [opening, closing, rawTag, attributes] = match;
+    const tag = rawTag.toLowerCase();
+    if (closing) {
+      if (tag === 'li') list.pop();
+      if (tag === 'ng-template') content.pop();
+      continue;
+    }
+    const item = list.at(-1);
+    const parent = content.at(-1);
+    const selfClosing = opening.endsWith('/>');
+    if (tag === 'li' && !selfClosing) list.push(/\bngbNavItem\b/i.test(attributes) ? {} : undefined);
+    if (tag === 'ng-template' && !selfClosing)
+      content.push(/\bngbNavContent\b/i.test(attributes) ? item : parent);
+    if (/^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(tag) && !tag.startsWith('ng-') && children.size < 120) {
+      const parents = children.get(tag) ?? new Set();
+      parents.add(parent);
+      children.set(tag, parents);
+    }
+    if (!captionTags.test(tag) && !/^(?:mat-tab|input|textarea|select)$/.test(tag)) continue;
     const label = /(?:^|\s)(?:aria-label|label|placeholder)\s*=\s*(['"])([^'"<>]{1,110})\1/i.exec(attributes)?.[2];
-    const hasCaption = /^(?:button|a|label|option)$/i.test(tag);
     const end = match.index + opening.length;
-    const body = hasCaption && text.slice(end, end + 500).match(/^[\s\S]*?(?=<\/(?:button|a|label|option)\s*>)/i)?.[0];
+    const body = captionTags.test(tag) &&
+      text.slice(end, end + 500).match(/^[\s\S]*?(?=<\/(?:button|a|label|option|h[1-6]|legend|summary)\s*>)/i)?.[0];
     // Static product copy only. An interpolated caption can contain record data.
     const staticBody = body && !body.includes('{{') ? body.replace(/<[^<>]*>/g, '') : '';
     const caption = publicLabel((label ?? staticBody).replace(/&amp;/g, '&'));
-    if (caption) labels.add(caption);
-    if (labels.size >= 30) break;
+    if (!caption) continue;
+    const tab = tag === 'mat-tab' || /\bngbNavLink\b|(?:^|\s)role\s*=\s*['"]tab['"](?=\s|\/|$)/i.test(attributes);
+    if (tab && item) item.label = caption;
+    if (labels.size < 30 || tab)
+      labels.set(caption, { parent, tab: tab || labels.get(caption)?.tab });
   }
-  return labels;
+  return { labels, children };
 }
 
 const sourceDescriptions = {
@@ -120,6 +159,8 @@ async function scanProject(projectRoot) {
 
   const facts = new Map();
   const areas = new Map();
+  const selectors = new Map();
+  const references = [];
   let entries = 0;
   let bytes = 0;
   const add = (source, key, name, areaKeys, owners = []) => {
@@ -194,25 +235,42 @@ async function scanProject(projectRoot) {
         const name = identifierLabel(route);
         if (name) add('route', `${key}:${route}`, name, managedAreas);
       }
-      const componentIds = [];
-      for (const { kind, name: symbol } of declarations) {
+      for (const { kind, name: symbol, selector, template, templateUrl } of declarations) {
         const stem = entry.name.replace(/\.(?:(?:component|page|module)\.)?ts$/i, '');
         const title = symbol.replace(/(?:Component|Page|Module)$/, '').replace(/Main$/, '');
         const name = identifierLabel(title) ?? identifierLabel(stem);
         if (!name) continue;
         const id = add(kind, `${key}:${symbol}`, name, managedAreas);
-        if (kind === 'component') componentIds.push(id);
-      }
-      if (componentIds.length) {
-        const html = await readSource(templatePath);
-        if (html) for (const label of templateLabels(html)) {
-          add('label', `${key}:${label.toLowerCase()}`, label, managedAreas, componentIds);
+        if (kind !== 'component') continue;
+        if (/^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(selector ?? ''))
+          selectors.set(selector, selectors.has(selector) ? null : id);
+        const external = /^\.\/[a-z0-9_.-]+\.html$/i.test(templateUrl ?? '')
+          ? join(directory, templateUrl) : templatePath;
+        const html = template ?? await readSource(external);
+        if (!html) continue;
+        const { labels, children } = inspectTemplate(html);
+        const labelIds = new Map();
+        for (const [label, { tab }] of labels) {
+          const labelId = add('label', `${key}:${symbol}:${label.toLowerCase()}`, label, managedAreas, [id]);
+          facts.get(labelId).tab = tab;
+          labelIds.set(label, labelId);
         }
+        for (const [label, { parent }] of labels) {
+          const tab = labelIds.get(parent?.label);
+          if (tab && tab !== labelIds.get(label)) facts.get(labelIds.get(label)).owners = [tab];
+        }
+        for (const [tag, parents] of children) for (const parent of parents)
+          references.push({ tag, owner: labelIds.get(parent?.label) ?? id });
       }
     }
   }
 
   await visit(app);
+  for (const { tag, owner } of references) {
+    const child = selectors.get(tag);
+    if (child && child !== owner && !facts.get(child).owners.includes(owner) && facts.get(child).owners.length < 16)
+      facts.get(child).owners.push(owner);
+  }
   const areaIds = new Map();
   for (const [key, area] of areas) {
     if (area.files >= 2) areaIds.set(key, add('area', key, area.name, area.parents));
@@ -230,7 +288,7 @@ function knowledgeFrom(approved, areaIds) {
   const compact = [];
   for (const entry of approved) {
     const { feature, areaKeys, owners } = entry;
-    if (feature.source !== 'label') {
+    if (feature.source !== 'label' || entry.tab) {
       compact.push(entry);
       continue;
     }
@@ -298,6 +356,27 @@ function waitForIndex(promise, signal) {
     signal.addEventListener('abort', abort, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
+}
+
+/** Walk only authorized links, nearest parent first, with a fixed evidence budget. */
+export function sourceParents(feature, byId) {
+  const seen = new Set([feature.id]);
+  const parents = [];
+  let ids = feature.relatedFeatureIds ?? [];
+  for (let depth = 0; ids.length && depth < 6 && parents.length < 18; depth++) {
+    const next = [];
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const parent = byId.get(id);
+      if (!parent) continue;
+      parents.push(parent);
+      if (parents.length === 18) break;
+      next.push(...(parent.relatedFeatureIds ?? []));
+    }
+    ids = next;
+  }
+  return parents;
 }
 
 /** Builds a read-only index from approved Angular source facts. It never loads or executes host code. */

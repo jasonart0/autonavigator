@@ -104,6 +104,8 @@ export interface NavigatorBrainRequest {
     limitations?: readonly string[];
     relatedFeatureIds?: readonly string[];
     moduleNames: readonly string[];
+    /** Authorized source relationships supplied for explanation, independent of live navigation. */
+    sourceParents?: readonly string[];
     workflows: readonly {
       id: string;
       name?: string;
@@ -223,6 +225,8 @@ export interface NavigatorConfig {
   apiEndpoint?: string;
   /** Requires an authorized transcription route and browser consent. */
   voiceInput?: boolean;
+  /** Show the microphone picker by default. The component input can override this. */
+  deviceSelection?: boolean;
   /** Enables an opt-in, hands-free voice conversation using the host voice providers. */
   voiceCall?: boolean;
   /** Optional opening line. The host voice provider must approve this exact text. */

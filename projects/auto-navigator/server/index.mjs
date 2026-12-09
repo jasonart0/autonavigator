@@ -30,7 +30,7 @@ const tutorialVoice = 'Address the user directly in a friendly, natural tone usi
 /** Authenticated, explain-only project discovery and OpenAI routes. */
 export function createNavigatorProjectAssistant(options) {
   let client;
-  return createProjectAssistant(options, () => (client ??= createBackendProvider(options.openAI, options.providerFactory)));
+  return createProjectAssistant(options, () => (client ??= createNavigatorOpenAI(options.openAI)));
 }
 const decisionSchema = {
   type: 'object',
@@ -164,39 +164,6 @@ function providerTimeouts(setting) {
       throw new Error(`Invalid Navigator setting: ${name}.`);
     return [operation, value ? Number(value) : fallback];
   }));
-}
-
-function createBackendProvider(options = {}, factory) {
-  const local = readNavigatorEnv(options.envFile);
-  const setting = (name) => (env[name] ?? local[name])?.trim();
-  const selection = {
-    brain: setting('AUTO_NAVIGATOR_BRAIN_PROVIDER') || 'openai',
-    voice: setting('AUTO_NAVIGATOR_VOICE_PROVIDER') || 'openai',
-    transcription: setting('AUTO_NAVIGATOR_TRANSCRIPTION_PROVIDER') || 'openai',
-  };
-  if (Object.values(selection).every((provider) => provider === 'openai'))
-    return createNavigatorOpenAI(options);
-  if (!factory || Object.values(selection).some((provider) => !/^[a-z][a-z0-9-]{0,39}$/.test(provider)))
-    throw new Error('A configured Navigator provider is unavailable on this backend.');
-  const provider = factory(Object.freeze(selection));
-  const timeouts = providerTimeouts(setting);
-  const budget = createProviderBudget(setting);
-  async function run(operation, signal, call) {
-    const timeout = AbortSignal.timeout(timeouts[operation]);
-    signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    signal.throwIfAborted();
-    await options.beforeRequest?.(operation, signal);
-    signal.throwIfAborted();
-    const blocked = budget(operation);
-    if (blocked) throw new NavigatorOpenAIError(blocked, 'The host Navigator usage allowance was reached.');
-    return call(signal);
-  }
-  return {
-    explain: (input, signal) => run('responses', signal, (cancel) => provider.explain(input, cancel)),
-    pickDemoControl: (input, signal) => run('responses', signal, (cancel) => provider.pickDemoControl(input, cancel)),
-    speech: (text, signal) => run('audio/speech', signal, (cancel) => provider.speech(text, cancel)),
-    transcribe: (audio, signal) => run('audio/transcriptions', signal, (cancel) => provider.transcribe(audio, cancel)),
-  };
 }
 
 /** Creates an OpenAI client exclusively for the host's authenticated Navigator routes. */

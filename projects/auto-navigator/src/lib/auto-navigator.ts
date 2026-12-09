@@ -54,7 +54,7 @@ interface Run {
 type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
 
 @Component({
-  selector: 'auto-navigator',
+  selector: 'auto-navigator, ehr-navigator',
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.ShadowDom,
   host: {
@@ -73,11 +73,19 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly dialogEnabled = input(true, { alias: 'dialog', transform: booleanAttribute });
   readonly voiceEnabled = input(true, { alias: 'voice', transform: booleanAttribute });
   readonly microphoneEnabled = input(true, { alias: 'microphone', transform: booleanAttribute });
+  readonly transcriptEnabled = input(true, { alias: 'transcript', transform: booleanAttribute });
+  readonly speedEnabled = input(true, { alias: 'speed', transform: booleanAttribute });
+  readonly deviceSelectionInput = input<boolean | undefined, unknown>(undefined, {
+    alias: 'deviceSelection', transform: booleanAttribute,
+  });
   readonly voiceCallEnabled = input(true, { alias: 'voiceCall', transform: booleanAttribute });
   readonly pauseEnabled = input(true, { alias: 'pause', transform: booleanAttribute });
   readonly stopEnabled = input(true, { alias: 'stop', transform: booleanAttribute });
   readonly screenGuideEnabled = input(true, { alias: 'screenGuide', transform: booleanAttribute });
   private readonly config = inject(NAVIGATOR_CONFIG, { optional: true });
+  protected readonly deviceSelectionEnabled = computed(
+    () => this.deviceSelectionInput() ?? this.config?.deviceSelection ?? false,
+  );
   private readonly document = inject(DOCUMENT);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -93,7 +101,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     () => this.voiceEnabled() && !!(this.config?.voiceInput && this.providers?.transcription),
   );
   protected readonly hasMicrophone = computed(
-    () => this.microphoneEnabled() && this.canCaptureVoice(),
+    () => this.microphoneEnabled() && this.transcriptEnabled() && this.canCaptureVoice(),
   );
   protected readonly canCall = computed(() => !!(
     this.voiceCallEnabled() && this.config?.voiceCall && this.canCaptureVoice() &&
@@ -104,7 +112,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected readonly toolbarPosition = signal<{ x: number; y: number } | null>(null);
   private callAudio?: AudioContext;
   private callSpeechAbort?: AbortController;
-  protected readonly microphone = new NavigatorMicrophone();
+  protected readonly microphone = new NavigatorMicrophone(() => this.deviceSelectionEnabled());
   protected readonly screenRecording = new NavigatorScreenRecording();
   protected readonly recordButtonLabel = computed(() => {
     switch (this.screenRecording.state()) {
@@ -213,10 +221,14 @@ export class AutoNavigatorComponent implements OnDestroy {
   constructor() {
     if (!this.browser || !this.host) return;
     effect(() => {
+      if (this.modal() && this.deviceSelectionEnabled() && (this.hasMicrophone() || this.canCall()))
+        void this.microphone.refreshDevices();
+    });
+    effect(() => {
       const recording = this.recordingEnabled();
       const dialog = this.dialogEnabled();
       const voice = this.voiceEnabled();
-      const microphone = this.microphoneEnabled();
+      const microphone = this.hasMicrophone();
       const voiceCall = this.voiceCallEnabled();
       const screenGuide = this.screenGuideEnabled();
       untracked(() => {
@@ -292,7 +304,6 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.screenGuidePending.set(false);
     this.notice.set(this.providers?.brain ? '' : missingBrainMessage);
     this.modal.set(true);
-    if (this.canCaptureVoice()) void this.microphone.refreshDevices();
     if (this.providers?.brain) void this.loadRequestContext();
   }
 
@@ -672,7 +683,8 @@ export class AutoNavigatorComponent implements OnDestroy {
       await this.assertActive(run);
       if (decision?.intent === 'clarification' || decision?.intent === 'unsupported') {
         const message = safeText(decision.explanation) || 'Which feature or task did you mean?';
-        if (decision.intent === 'unsupported' && !selection && !topics.length &&
+        if (decision.intent === 'unsupported' && !selection && !topics.length && mode !== 'demo' &&
+            !/\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(request) &&
             this.screenGuideAvailable() && !this.voiceCall()) {
           this.stop();
           this.offerScreenGuide(message);
@@ -728,8 +740,10 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (selection && mode === 'demo' && !explicitPresentationDemo &&
         (config.defaultMode !== 'demo' || !plan.workflow?.steps.every((step) => step.allowDemo)))
         throw new Error('The host has not enabled automatic execution for this workflow.');
+      const approvedDemo = presentationDemo && decision.intent === 'workflow' &&
+        decision.workflowId === presentationDemo.id;
       const automaticDemo =
-        !selection && !explainOnly && (!knowledge.manualKnowledge || decision.manualGrounded) &&
+        !selection && !explainOnly && (!knowledge.manualKnowledge || decision.manualGrounded || approvedDemo) &&
           decision.intent !== 'location' && decision.intent !== 'recommendation'
           ? presentationDemo
           : undefined;

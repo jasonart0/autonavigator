@@ -14,7 +14,10 @@ export class NavigatorMicrophone {
   private controller?: AbortController;
   private finish?: () => void;
 
+  constructor(private readonly canSelectDevice: () => boolean = () => true) {}
+
   async refreshDevices(): Promise<void> {
+    if (!this.canSelectDevice()) return;
     try {
       const devices = await globalThis.navigator?.mediaDevices?.enumerateDevices?.();
       if (!devices) return;
@@ -64,7 +67,7 @@ export class NavigatorMicrophone {
           // Dictation can still record without an input meter.
         }
       }
-      const deviceId = this.deviceId();
+      const deviceId = this.canSelectDevice() ? this.deviceId() : '';
       stream = await media.getUserMedia({
         audio: {
           echoCancellation: true, noiseSuppression: true, autoGainControl: true,

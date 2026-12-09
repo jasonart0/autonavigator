@@ -173,6 +173,48 @@ it('runs the requested Scheduler module from its unopened tab through the closin
   expect(say).toHaveBeenLastCalledWith('The Scheduler tutorial is complete.', true);
 });
 
+it('runs the registered AI Scribe practice demo from opening the preview through draft review', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return { length: this.hidden ? 0 : 1 } as DOMRectList;
+  });
+  const { signal } = new AbortController();
+  let allowed = false;
+  const { hostBridge: host, providers } = createEhrNavigator({
+    document, applicationName: 'Maximus EHR', discover: false, isAuthenticated: () => true,
+    hasPermission: (permission) => allowed && permission === 'ai_assistant',
+    catalogue: { workflows: ehrWorkflows },
+  });
+  const knowledge = () => host.loadKnowledge(signal);
+  const explain = (request = 'Show me AI Scribe end to end') => providers!.brain!.explain({
+    request, mode: 'guide', applicationName: 'Maximus EHR',
+    manualKnowledge: true, context: {}, features: [],
+  }, signal);
+  await expect(explain()).resolves.toMatchObject({ intent: 'unsupported' });
+  expect(document.querySelector('[data-ehr-scribe-preview]')).toBeNull();
+  allowed = true;
+  const decision = await explain();
+  const approved = await knowledge();
+  const feature = approved.features.find(({ id }) => id === decision.featureId)!;
+  const workflow = verifiedPresentationDemo(approved, host, feature)!;
+  expect(decision).toMatchObject({ intent: 'workflow', workflowId: workflow.id });
+  for (const prompt of ['AI Scribe', 'AI Scribe ka demo do', 'AI Scribe ka']) {
+    await expect(explain(prompt)).resolves.toMatchObject({ intent: 'workflow', workflowId: workflow.id });
+  }
+  await expect(explain('Explain AI Scribe')).resolves.toMatchObject({ intent: 'explanation' });
+  const verified: string[] = [];
+  await runWalkthrough({
+    id: 'scribe', mode: 'demo', presentationDemo: true, signal, host, document, knowledge,
+    whenReady: (operation) => Promise.resolve(operation()),
+    control: ({ controlId }) => host.getControl(controlId), presentStep: () => {}, clearStep: () => {},
+    confirm: async () => false, stop: () => {}, canAcceptInput: () => true, say: async () => {},
+    setPhase: () => {}, reportObservationFailure: () => {}, verified: (id) => verified.push(id),
+  }, feature, workflow);
+  expect(verified).toEqual(['open', 'detail-0', 'detail-1', 'detail-2', 'detail-3']);
+  const draft = document.querySelector<HTMLElement>('[data-ehr-scribe-draft]')!;
+  expect(draft.hidden).toBe(false);
+  expect(draft.textContent).toContain('follow-up appointment');
+});
+
 it('has no built-in EHR paths and reads catalogue inventory without creating actions', async () => {
   const stop = new AbortController().signal;
   const defaults = { document, applicationName: 'Maximus EHR', isAuthenticated: () => true, discover: false };
@@ -208,6 +250,28 @@ it('uses the authenticated discovery endpoint for requests outside the host cata
     expect(fetchMock).toHaveBeenCalledWith('/api/navigator/explain', expect.objectContaining({
       credentials: 'same-origin', redirect: 'error',
     }));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('approves an exact demo from the host registry even when manual knowledge is configured', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    let allowed = true;
+    const config = createEhrNavigator({ document, applicationName: 'Maximus EHR', isAuthenticated: () => true,
+      hasPermission: () => allowed, catalogue: { workflows: { demos: [sample] } },
+    });
+    const ask = () => config.providers!.brain!.explain({ request: 'Show me New record end to end',
+      mode: 'guide', applicationName: 'Maximus EHR', manualKnowledge: true, context: {}, features: [],
+    }, new AbortController().signal);
+    await expect(ask()).resolves.toMatchObject({
+      intent: 'workflow', featureId: 'new-record', workflowId: 'demo-new-record',
+    });
+    allowed = false;
+    await expect(ask()).resolves.toMatchObject({ intent: 'unsupported' });
+    expect(fetchMock).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
   }

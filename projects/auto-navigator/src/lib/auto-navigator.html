@@ -152,7 +152,7 @@
           <button type="button" (click)="offerScreenGuide()">Guide me on this screen</button>
         </div>
       }
-      @if ((hasMicrophone() || canCall()) && microphone.devices().length) {
+      @if (deviceSelectionEnabled() && (hasMicrophone() || canCall())) {
         <label class="anv-input-device">
           Microphone input
           <select #micDevice [value]="microphone.deviceId()" [disabled]="microphone.state() !== 'idle'"
@@ -412,13 +412,15 @@
             </svg>
           </button>
         }
-        <select #narrationSpeed class="anv-speed" aria-label="Narration speed"
-          [value]="narrationRate()" (change)="setNarrationRate(narrationSpeed.value)">
-          <option value="0.75">0.75×</option>
-          <option value="1">1×</option>
-          <option value="1.5">1.5×</option>
-          <option value="2">2×</option>
-        </select>
+        @if (speedEnabled()) {
+          <select #narrationSpeed class="anv-speed" aria-label="Narration speed"
+            [value]="narrationRate()" (change)="setNarrationRate(narrationSpeed.value)">
+            <option value="0.75">0.75×</option>
+            <option value="1">1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        }
         @if (pauseEnabled() || paused()) {
           <button
             class="anv-toolbar-icon"

@@ -47,6 +47,20 @@ it('cancels recording without uploading it', async () => {
   expect(provider.transcribe).not.toHaveBeenCalled();
 });
 
+it('uses the default input when device selection is disabled even after a manual choice', async () => {
+  fakeRecorder();
+  const microphone = new NavigatorMicrophone(() => false);
+  microphone.deviceId.set('usb');
+  const provider = { transcribe: vi.fn(async () => 'Show me Scheduler') };
+  const pending = microphone.toggle(provider);
+  await vi.waitFor(() => expect(microphone.state()).toBe('recording'));
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
+    audio: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+  });
+  await microphone.toggle(provider);
+  await expect(pending).resolves.toBe('Show me Scheduler');
+});
+
 it('uses the chosen physical microphone and reports which device captured audio', async () => {
   fakeRecorder();
   const microphone = new NavigatorMicrophone();

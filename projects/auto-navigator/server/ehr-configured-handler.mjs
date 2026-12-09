@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createConfiguredNarration } from './configured-narration.mjs';
-import { manualFeature } from './manual-knowledge.mjs';
+import { manualFeature, wantsManualOverview } from './manual-knowledge.mjs';
+import { sourceParents } from './project-discovery.mjs';
 
 const voiceCallGreeting = 'Hi! Which feature would you like me to show you?';
 const voiceCallReplies = new Set([
@@ -32,7 +33,7 @@ function subjectFromIntrospection(session, token) {
 
 export function createEhrNavigatorHandler({
   apiBase, projectRoot, envFile, createNavigatorProjectAssistant,
-  createNavigatorProjectDiscovery, catalogue, knowledge, providerFactory, applicationName = 'EHR',
+  createNavigatorProjectDiscovery, catalogue, knowledge, applicationName = 'EHR',
   allowSandboxDemo = false, upstream = fetch,
 }) {
   const title = applicationName;
@@ -46,7 +47,6 @@ export function createEhrNavigatorHandler({
     projectRoot,
     applicationName: title,
     openAI: { envFile },
-    providerFactory,
     knowledge,
     async authenticate(request, signal) {
       const authorization = request.headers.get('authorization') ?? '';
@@ -90,11 +90,14 @@ export function createEhrNavigatorHandler({
         if (/^(?:thanks|thank you|thanks a lot|thank you very much)$/.test(phrase)) return 'thank you';
       }
       const entry = configured.findQuestion(question);
-      if (entry && !entry.preview) return `Explain ${entry.name}.`;
+      const overview = wantsManualOverview(question);
+      if (entry && !entry.preview && !overview) return `Explain ${entry.name}.`;
       const words = ' ' + normalize(question) + ' ';
       const knowledge = context?.knowledge ?? await load(caller, signal);
-      const modules = knowledge.modules.filter(({ name }) => words.includes(' ' + normalize(name) + ' '));
-      const explicitModule = modules.length === 1 ? modules[0] : undefined;
+      const modules = knowledge.modules.filter(({ name }) => words.includes(' ' + normalize(name) + ' '))
+        .sort((left, right) => right.name.length - left.name.length);
+      const explicitModule = modules[0] && modules[0].name.length !== modules[1]?.name.length
+        ? modules[0] : undefined;
       const subject = explicitModule ? words.replace(` ${normalize(explicitModule.name)} `, ' ') : words;
       const generic = subject.match(/\b(new|add|create|edit|save|delete|open|search|print|close)\b/)?.[1];
       const otherWords = normalize(subject).split(' ').filter((word) => word !== generic &&
@@ -105,13 +108,23 @@ export function createEhrNavigatorHandler({
         if (label) return `Explain ${label.name} in ${module.name}.`;
         if (explicitModule) return `Explain ${explicitModule.name}.`;
       }
-      const feature = [...knowledge.features].sort((a, b) => b.name.length - a.name.length)
-        .find(({ name }) => words.includes(' ' + normalize(name) + ' '));
+      const byId = new Map(knowledge.features.map((feature) => [feature.id, feature]));
+      const matches = knowledge.features.filter(({ name }) => words.includes(' ' + normalize(name) + ' '));
+      const ranked = matches.map((feature) => {
+        const parents = sourceParents(feature, byId).filter(({ name }) =>
+          normalize(name) !== normalize(feature.name) && words.includes(' ' + normalize(name) + ' '));
+        const scoped = module?.featureIds.includes(feature.id) ?? false;
+        return { feature, parents, score: feature.name.length + parents.length * 40 + (scoped ? 8 : 0) };
+      }).sort((left, right) => right.score - left.score);
+      const { feature, parents = [] } = ranked[0] ?? {};
       if (!feature) return undefined;
       // Forward an approved label and an intent, never the original clinical free text.
-      if (/\bwhere\b/.test(words)) return `Where is ${feature.name}?`;
-      if (/\bhow\b/.test(words)) return `How does ${feature.name} work?`;
-      return `Explain ${feature.name}.`;
+      const contextNames = [...new Set(parents.slice(0, 3).map(({ name }) => name))];
+      const detail = contextNames.length ? `${feature.name} in ${contextNames.join(' within ')}` : feature.name;
+      if (overview) return `Explain the inner tabs and sections in ${detail}.`;
+      if (/\b(?:where|kahan|kidhar|kaha)\b/.test(words)) return `Where is ${detail}?`;
+      if (/\b(?:how|kaise|kese)\b/.test(words)) return `How does ${detail} work?`;
+      return `Explain ${detail}.`;
     },
     async approveNarration(text, caller, signal) {
       if (voiceCallReplies.has(text)) return true;

@@ -22,7 +22,8 @@ export const manualFeature = { id: 'navigator-manual-help', name: 'User Manual',
 
 /** Scope signals only. The raw question stays on the host. */
 export function wantsManualOverview(question) {
-  return /\b(?:all|every|full|complete|inner|nested|deep|in-depth)\b/i.test(question);
+  return /\b(?:all|every|full|complete|deep|in-depth|overview)\b/i.test(question) ||
+    /\b(?:inner|nested)\s+(?:tabs|views|sections|modules|options|features)\b/i.test(question);
 }
 
 const words = (value) => ' ' + tokens(value).join(' ') + ' ';

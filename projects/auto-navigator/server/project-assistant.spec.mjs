@@ -224,15 +224,18 @@ test('plans sandbox demos using only authorized static labels and opaque control
 });
 
 test('uses the same OpenAI credential for approved narration and transcription', async (context) => {
+  const root = await project(context);
+  const envFile = join(root, 'navigator.env');
+  await writeFile(envFile, 'AUTO_NAVIGATOR_VOICE_PROVIDER=retired-voice\nAUTO_NAVIGATOR_TRANSCRIPTION_PROVIDER=retired-transcription\n');
   const assistant = createNavigatorProjectAssistant({
     applicationName: 'Test project',
-    projectRoot: await project(context),
+    projectRoot: root,
     authenticate: () => 'employee',
     allowFeature: () => true,
     sanitizeQuestion: (question) => question.trim(),
     approveNarration: (text) => text === 'Scheduling is available.',
     allowTranscription: () => true,
-    openAI: { apiKey: 'fake-shared-navigator-key' },
+    openAI: { apiKey: 'fake-shared-navigator-key', envFile },
   });
   const fetchMock = context.mock.method(globalThis, 'fetch', async (url, request) => {
     assert.equal(request.headers.Authorization, 'Bearer fake-shared-navigator-key');

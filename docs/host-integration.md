@@ -5,8 +5,9 @@
 Keep `navigator-manual.md` in the host project and set
 `knowledge: { source: 'navigator-manual.md', format: 'markdown', autoRefresh: true }`
 in `startEhrNavigatorLocal`. Remove the catalogue import and `catalogue` argument from
-the host's `createEhrNavigator` config and omit `cataloguePath` from the runner. With a
-manual configured, the runner only reads a catalogue if a path to it is supplied explicitly.
+the host's `createEhrNavigator` config and set `cataloguePath: false` on the runner for
+manual-only mode. Hosts that keep registered workflows can use the manual alongside the default
+`src/app/navigator/catalogue.json`, which supplies approved narration to the backend.
 The authenticated backend ranks manual sections and refreshes its index after changes.
 
 Write the complete path as `**Navigation:** Main area > Inner tab > Destination` under
@@ -60,10 +61,13 @@ Streaming providers continue to stream through their host endpoint.
 
 ## Single-config EHR integration
 
-Install the package for your Angular version using the commands below. Copy `navigator.config.ts`
-and `navigator.component.ts` from [the automatic EHR example](../examples/ehr-automatic) into
-`src/app/navigator`. In the standalone header, import `EhrNavigatorComponent` from that folder,
-add it to `imports`, and mount `<ehr-navigator />` once. Pass the host's `catalogue.json` to
+Install the package for your Angular version using the commands below. Copy or keep
+`navigator.config.ts` in `src/app/navigator` from [the automatic EHR example](../examples/ehr-automatic).
+In the standalone header, import `EhrNavigatorComponent` from `auto-navigator` and
+`navigatorProvider` from the host's Navigator config. Add the component to `imports`
+and the provider to `providers`, then mount `<ehr-navigator />` once. If the header
+already imports a local `EhrNavigatorComponent` wrapper, replace that import with the
+package import. Pass the host's `catalogue.json` to
 `createEhrNavigator`. Navigator uses `features` for explanatory entries and only uses
 `workflows.demos`, `workflows.explainers`, and `workflows.combos` for registered workflows and
 narration. Keep reviewed selectors, destination checks, and permissions in the host catalogue.
@@ -80,8 +84,9 @@ introduces the workspace, and walks through the approved controls before announc
 Scheduler demonstrates the calendar, search field, and Patient Appointments. The separate
 **New Appointment** tutorial opens a blank form for users with the required permission.
 The registered walkthroughs open approved views
-or blank forms. They do not enter or submit records. AI Scribe's sample tutorial requires a host
-preview integration. Other discoverable features can use the sandbox demo below if Navigator can
+or blank forms. They do not enter or submit records. The registered AI Scribe practice tutorial
+includes a built-in fictional transcript and draft preview for users with AI Assistant access.
+The host can still supply its own preview. Other discoverable features can use the sandbox demo below if Navigator can
 verify a matching action.
 
 When a typed feature request has no match, Navigator can ask the user to open the intended
@@ -186,14 +191,15 @@ The [configured EHR example](../examples/ehr-configured) shows all three lists a
 wrapper. Its `local.mjs` starts the packaged EHR runner. Keep the key in a private
 `.local/navigator.env` file or point `AUTO_NAVIGATOR_ENV_FILE` at an existing private file.
 
-The launcher and its controls default to enabled. Set the corresponding input to `false`
-where you mount the wrapper. The same inputs are available on `<auto-navigator />`.
+The launcher and its controls default to enabled. Write `"true"` or `"false"` directly
+on the library component. Use an Angular property binding such as `[speed]="showSpeed()"`
+when the value changes at runtime. The same inputs are available on `<auto-navigator />`.
 
 ```html
 <ehr-navigator
-  [recording]="true" [dialog]="true" [voice]="true"
-  [microphone]="true" [voiceCall]="true"
-  [pause]="true" [stop]="true" [screenGuide]="true"
+  recording="true" dialog="true" voice="true"
+  microphone="true" voiceCall="true" transcript="true" speed="true"
+  pause="true" stop="true" screenGuide="true" deviceSelection="false"
 />
 ```
 
@@ -205,6 +211,13 @@ controls the dictation button and `voiceCall` controls the waveform button indep
 Dictation puts the transcript in the question box for review. The waveform starts a
 hands-free conversation. Both inputs default to true and require authorized host
 transcription. The voice call also needs the host voice provider.
+`transcript` is an additional switch for prompt dictation. Setting it to false hides
+dictation and leaves voice calls available if enabled. `speed` controls whether the
+narration speed selector appears.
+The EHR adapter enables the microphone picker and starts on **System default**. Set
+`deviceSelection` to false to hide it and use the browser's default input for the next
+recording. You can change the input while Navigator is open. Speaker output follows the
+browser's default device.
 
 `pause` and `stop` control the Pause and Stop buttons for a walkthrough. A paused
 walkthrough can still be resumed, and any active screen recording or voice call retains its
@@ -217,10 +230,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.19.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.26.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.19-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.26-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -708,11 +721,11 @@ for narration. Requests without reasoning use a 400-token cap. Apply any per-use
 spending limits through the host's existing API controls.
 
 Use the host's private `navigator.env` with the
-[placeholder example](../examples/ehr-automatic/navigator.env.example). Provider selection,
-models, reasoning, delivery, and upstream timeouts can change through that file and a backend
-restart. The built-in adapter supports OpenAI. A host with an additional backend adapter can
-register a `providerFactory` for its configured providers. Adding a key by itself does not enable
-another provider. Never import this file into Angular or serve it as an asset.
+[placeholder example](../examples/ehr-automatic/navigator.env.example). The packaged backend
+uses OpenAI for decisions, narration, and transcription. Remove the old provider selectors,
+non-OpenAI Navigator credentials, and any `providerFactory` option from your Navigator integration.
+Configure models, reasoning, delivery, and upstream timeouts through the private backend file
+or process environment. Never import credentials into Angular or serve them as assets.
 
 `AUTO_NAVIGATOR_API_REQUESTS_PER_MINUTE` limits upstream attempts per process. The optional
 `AUTO_NAVIGATOR_SPEND_LIMIT_USD_PER_HOUR` uses the three `AUTO_NAVIGATOR_RESERVE_*_USD` values to

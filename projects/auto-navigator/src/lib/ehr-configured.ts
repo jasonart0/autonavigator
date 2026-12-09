@@ -1,5 +1,6 @@
 import { createConfiguredNavigator, type NavigatorConfiguredOptions } from './configured';
 import { safeText } from './policy';
+import { createEhrScribePreview } from './ehr-scribe-preview';
 
 type Workflows = Pick<NavigatorConfiguredOptions, 'demos' | 'explainers' | 'combos'>;
 
@@ -26,9 +27,12 @@ type EhrNavigatorOptions = Omit<NavigatorConfiguredOptions, 'demos' | 'explainer
 
 /** EHR UI defaults with host-owned workflows and optional project discovery. */
 export function createEhrNavigator(options: EhrNavigatorOptions) {
-  const { catalogue, ...config } = options;
+  const { catalogue, showPreview, canShowPreview, ...config } = options;
   // The configured adapter validates registered IDs, selectors and transitions before exposing them.
   const workflows = catalogue?.workflows as Workflows | undefined;
+  const scribe = workflows?.demos?.find(({ preview, permission }) =>
+    preview?.id === 'ai-scribe-demo' && preview.panel === '[data-ehr-scribe-preview]' && permission === 'ai_assistant');
+  const scribePreview = !showPreview && scribe ? createEhrScribePreview(options.document) : undefined;
   const existing = new Set([
     ...(workflows?.demos ?? []), ...(workflows?.explainers ?? []), ...(workflows?.combos ?? []),
   ].map(({ id }) => id));
@@ -43,7 +47,10 @@ export function createEhrNavigator(options: EhrNavigatorOptions) {
   }) ?? [];
   const activeTab = () => options.document.querySelector('nav-main .main-left-nav a[role="tab"][aria-selected="true"]');
   return createConfiguredNavigator({ ...config, ...workflows,
+    showPreview: showPreview ?? scribePreview,
+    canShowPreview: showPreview ? canShowPreview : (id) => id === 'ai-scribe-demo',
     explainers: [...(workflows?.explainers ?? []), ...catalogueHelp], voiceInput: options.voiceInput ?? true,
+    deviceSelection: options.deviceSelection ?? true,
     voiceCall: options.voiceCall ?? options.voiceInput ?? true,
     voiceCallGreeting: options.voiceCallGreeting ?? 'Hi! Which feature would you like me to show you?',
     recordingTarget: options.recordingTarget ?? 'app-root',

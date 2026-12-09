@@ -1,7 +1,10 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { NavigatorMicrophone } from './microphone';
 import {
   AutoNavigatorComponent,
+  EhrNavigatorComponent,
   createNavigatorProjectBridge,
   extendNavigatorKnowledge,
   provideAutoNavigator,
@@ -15,6 +18,13 @@ import type {
   NavigatorMode,
   NavigatorVoiceProvider,
 } from '../public-api';
+
+@Component({
+  imports: [EhrNavigatorComponent],
+  template: `<ehr-navigator speed="false" stop="true" pause="false"
+    recording="false" voiceCall="true" transcript="false" deviceSelection="false" />`,
+})
+class LibraryEhrMount {}
 
 const catalogue: NavigatorKnowledge = {
   version: '1',
@@ -72,7 +82,7 @@ async function setup(
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
       'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot' | 'manualNavigationRoot' |
-      'preparation' | 'observation'
+      'preparation' | 'observation' | 'deviceSelection'
     >;
   } = {},
 ) {
@@ -209,6 +219,21 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  it('mounts the library EHR selector with literal true and false attributes', () => {
+    TestBed.configureTestingModule({ imports: [LibraryEhrMount] });
+    const fixture = TestBed.createComponent(LibraryEhrMount);
+    fixture.detectChanges();
+    const navigator = fixture.debugElement.query(By.directive(EhrNavigatorComponent))
+      .componentInstance as EhrNavigatorComponent;
+    expect(navigator.speedEnabled()).toBe(false);
+    expect(navigator.stopEnabled()).toBe(true);
+    expect(navigator.pauseEnabled()).toBe(false);
+    expect(navigator.recordingEnabled()).toBe(false);
+    expect(navigator.voiceCallEnabled()).toBe(true);
+    expect(navigator.transcriptEnabled()).toBe(false);
+    expect(navigator.deviceSelectionInput()).toBe(false);
+  });
+
   it('prepares, reuses, updates and removes host workflow knowledge without changing the library', async () => {
     let changed: (() => void) | undefined;
     const journal = new Map<string, unknown>();
@@ -277,6 +302,27 @@ describe('Auto Navigator public integration', () => {
     expect(coverage.mock.calls.flatMap(([value]) => value.status === 'verified' ? [value.featureId] : []))
       .toEqual(['scribe', 'review']);
     expect(host.component.voiceNotice()).toContain('No verified demo is available for History');
+  });
+
+  it('completes an approved demo with manual knowledge enabled and no manual decision', async () => {
+    const source = structuredClone(catalogue);
+    source.features = [{ ...source.features[0], presentation: { demoWorkflowId: 'generate' } }];
+    const { component, explain, fixture, openScreen, bridge } = await setup({
+      catalogue: { ...source, manualKnowledge: true },
+      display: { presentation: { demoOnExplain: true } },
+    });
+    const coverage = vi.fn();
+    component.coverageChanged.subscribe(coverage);
+    openScreen('home');
+    await explain('Show me AI Scribe end to end', 'guide');
+    expect(bridge.navigate).toHaveBeenCalledWith('scribe', expect.anything());
+    expect(bridge.execute).toHaveBeenCalledTimes(1);
+    expect(coverage).toHaveBeenLastCalledWith(expect.objectContaining({
+      status: 'verified', verifiedStepIds: ['generate-sample'], remainingStepIds: [],
+    }));
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(root.querySelector('section[aria-label="Screen guide setup"]')).toBeNull();
   });
 
   it('turns a manual-grounded Show me request into a verified inner demo', async () => {
@@ -349,7 +395,7 @@ describe('Auto Navigator public integration', () => {
     });
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
     const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
-    await explain('Show me the internal queue', 'guide');
+    await explain('Where is the internal queue?', 'guide');
     fixture.detectChanges();
     const ready = root.querySelector<HTMLButtonElement>('section[aria-label="Screen guide setup"] button')!;
     expect(root.querySelector('dialog')).toBeNull();
@@ -477,6 +523,12 @@ describe('Auto Navigator public integration', () => {
     expect(microphone()).not.toBeNull();
     expect(call()).not.toBeNull();
 
+    fixture.componentRef.setInput('transcript', false);
+    fixture.detectChanges();
+    expect(microphone()).toBeNull();
+    expect(call()).not.toBeNull();
+
+    fixture.componentRef.setInput('transcript', true);
     fixture.componentRef.setInput('microphone', false);
     fixture.detectChanges();
     expect(microphone()).toBeNull();
@@ -487,6 +539,30 @@ describe('Auto Navigator public integration', () => {
     fixture.detectChanges();
     expect(microphone()).not.toBeNull();
     expect(call()).toBeNull();
+  });
+
+  it('updates the microphone picker in an open dialog as the host toggles device selection', async () => {
+    const { component, fixture } = await setup({ voiceCall: true, display: { deviceSelection: true } });
+    const enumerateDevices = vi.fn(async () => [
+      { kind: 'audioinput', deviceId: 'usb', label: 'USB microphone' },
+    ]);
+    vi.stubGlobal('navigator', { mediaDevices: { enumerateDevices } });
+    component.open();
+    fixture.detectChanges();
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    const picker = () => root.querySelector<HTMLSelectElement>('.anv-input-device select');
+    expect(picker()?.value).toBe('');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(picker()?.options[1]?.text).toBe('USB microphone');
+    });
+    fixture.componentRef.setInput('deviceSelection', false);
+    fixture.detectChanges();
+    expect(picker()).toBeNull();
+    fixture.componentRef.setInput('deviceSelection', true);
+    fixture.detectChanges();
+    expect(picker()).not.toBeNull();
+    expect(enumerateDevices).toHaveBeenCalledTimes(2);
   });
 
   it('removes the Record screen control when the recording input is turned off', async () => {
@@ -507,7 +583,7 @@ describe('Auto Navigator public integration', () => {
     expect(root.querySelector('button[aria-label="Stop"]')).not.toBeNull();
   });
 
-  it('lets the host hide Pause, workflow Stop, and the screen guide individually', async () => {
+  it('lets the host hide speed, Pause, workflow Stop, and the screen guide individually', async () => {
     const { component, fixture } = await setup({ display: { screenGuideRoot: () => null } });
     const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
     component.open();
@@ -524,11 +600,14 @@ describe('Auto Navigator public integration', () => {
     fixture.detectChanges();
     expect(root.querySelector('button[aria-label="Pause"]')).not.toBeNull();
     expect(root.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Narration speed"]')).not.toBeNull();
+    fixture.componentRef.setInput('speed', false);
     fixture.componentRef.setInput('pause', false);
     fixture.componentRef.setInput('stop', false);
     fixture.detectChanges();
     expect(root.querySelector('button[aria-label="Pause"]')).toBeNull();
     expect(root.querySelector('button[aria-label="Stop"]')).toBeNull();
+    expect(root.querySelector('select[aria-label="Narration speed"]')).toBeNull();
     expect(component.session()).not.toBeNull();
   });
 

@@ -1,4 +1,4 @@
-import { createNavigatorProjectDiscovery } from './project-discovery.mjs';
+import { createNavigatorProjectDiscovery, sourceParents } from './project-discovery.mjs';
 import { createManualKnowledge, manualFeature, wantsManualOverview } from './manual-knowledge.mjs';
 
 const maxJsonBytes = 64 * 1024;
@@ -99,16 +99,20 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule) {
     }
   }
   const scope = hintedId && knowledge.features.find(({ id }) => id === hintedId);
+  const byId = new Map(knowledge.features.map((feature) => [feature.id, feature]));
   return (scope ? [scope] : knowledge.features)
     .map((feature) => {
       const moduleNames = modules.get(feature.id) ?? [];
       const title = words(feature.name);
       const titleTerms = new Set(title.map(stem));
+      const parentNames = [...new Set(sourceParents(feature, byId).map(({ name }) => name))]
+        .filter((name) => name !== feature.name);
       const aliases = new Set(
-        [...(feature.keywords ?? []), ...(feature.options ?? []), ...moduleNames, feature.description]
+        [...(feature.keywords ?? []), ...(feature.options ?? []), ...moduleNames, ...parentNames, feature.description]
           .flatMap(words).map(stem),
       );
       let score = title.length && phrase.includes(` ${title.join(' ')} `) ? 100 : 0;
+      if (score) score += parentNames.filter((name) => phrase.includes(` ${moduleKey(name)} `)).length * 20;
       if (activeModule?.featureIds.includes(feature.id)) score += 1;
       for (const term of terms) {
         if (titleTerms.has(term)) score += 10;
@@ -122,6 +126,7 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule) {
         options: feature.options,
         limitations: feature.limitations,
         moduleNames,
+        ...(parentNames.length ? { sourceParents: parentNames.slice(0, 8) } : {}),
         workflows: [],
         hasLocation: false,
       };

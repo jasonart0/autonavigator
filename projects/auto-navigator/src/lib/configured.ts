@@ -69,6 +69,7 @@ export interface NavigatorConfiguredOptions extends Omit<NavigatorConfig, 'hostB
   onAccessChanged?: NavigatorHostBridge['onAccessChanged'];
   onKnowledgeChanged?: NavigatorHostBridge['onKnowledgeChanged'];
   showPreview?(id: string | null): void;
+  canShowPreview?(id: string): boolean;
   readHelpModule?(): string | undefined;
   manualNavigation?: Pick<NavigatorHostBridge, 'describeManualNavigationControl' | 'executeManualNavigation'>;
   /** Keep source-based help for features outside the three config lists. Defaults to true. */
@@ -87,7 +88,7 @@ function command(value: string): string {
     .replace(/^(?:please |can you |could you )+/, '')
     .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |give me |explain and demo |(?:just |only )?explain |demonstrate |demo |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
     .trim().replace(/^(?:(?:the|full|complete) |(?:a )?(?:demo|tutorial|walkthrough) (?:of|for) )+/, '')
-    .replace(/(?: works?| feature| module| tab| ka demo| demo| tutorial| walkthrough| dikhao| explain karo| from start to finish| start to end| end to end| without (?:a )?demo| please)+$/, '');
+    .replace(/(?: works?| feature| module| tab| ka demo(?: do| dikhao)?| ka| demo(?: do)?| tutorial| walkthrough| dikhao| explain karo| from start to finish| start to end| end to end| without (?:a )?demo| please)+$/, '');
 }
 
 function comparableCommand(value: string): string[] {
@@ -204,7 +205,8 @@ function entriesFor(options: NavigatorConfiguredOptions) {
 /** Configure approved explainers, read-only demos and narrated combinations with one host adapter. */
 export function createConfiguredNavigator(options: NavigatorConfiguredOptions): NavigatorConfig {
   const { document, demos, explainers, combos, isAuthenticated, hasPermission, headers,
-    onAccessChanged, onKnowledgeChanged, showPreview, readHelpModule, manualNavigation, discover = true, voice = true, ...ui } = options;
+    onAccessChanged, onKnowledgeChanged, showPreview, canShowPreview, readHelpModule, manualNavigation,
+    discover = true, voice = true, ...ui } = options;
   const entries = entriesFor(options);
   const endpoint = navigatorApiPath(ui.apiEndpoint);
   const base = createNavigatorProjectBridge({ endpoint, isAuthenticated, onAccessChanged, headers });
@@ -226,7 +228,7 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
   }
   type Entry = typeof entries[number];
   const available = ({ feature, demo }: Entry) => permitted(feature.permission) &&
-    (!demo?.preview || !!showPreview) &&
+    (!demo?.preview || (!!showPreview && (canShowPreview?.(demo.preview.id) ?? true))) &&
     (!demo?.availableWhen || !!find(document, demo.availableWhen));
   function workspace(demo: NavigatorConfiguredDemo): HTMLElement | null {
     if (demo.preview) return find(document, { selector: demo.preview.panel });
@@ -405,6 +407,16 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           if (!available(entry) || (selection && (!entry.demo || entry.workflowId !== selection.workflowId))) {
             return { intent: 'unsupported', explanation: entry.demo?.deniedMessage ??
               'This feature is unavailable in your current app session.' };
+          }
+          const explicitDemo = input.mode === 'demo' ||
+            /\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(input.request);
+          const explanationOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(input.request);
+          const namedPreview = entry.demo?.preview &&
+            !/^\s*(?:explain|what|where|tell me|how)\b/i.test(input.request);
+          if (!selection && exact.length === 1 && entry.feature.presentation?.demoWorkflowId &&
+              (namedPreview || (input.manualKnowledge && explicitDemo)) && !explanationOnly) {
+            return { intent: 'workflow', explanation: entry.feature.description, featureId: entry.feature.id,
+              workflowId: entry.feature.presentation.demoWorkflowId };
           }
           if (!selection && discover && input.manualKnowledge && !manualDecision) {
             manualDecision = await askHost();

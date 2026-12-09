@@ -79,8 +79,6 @@ export interface NavigatorProjectAssistantOptions<Caller> {
   applicationName: string;
   apiEndpoint?: string;
   openAI?: NavigatorOpenAIOptions;
-  /** Backend-only adapter for additional supported providers chosen by the host environment. */
-  providerFactory?: NavigatorBackendProviderFactory;
   knowledge?: { source: string | URL; format?: 'markdown'; autoRefresh?: boolean };
   authenticate(request: Request, signal: AbortSignal): Caller | null | Promise<Caller | null>;
   allowFeature(
@@ -118,11 +116,6 @@ export function createConfiguredNarration(config: {
   approve(text: string, hasPermission: (permission: string) => boolean): boolean | undefined;
 };
 
-export type NavigatorBackendProviderFactory = (selection: Readonly<{
-  brain: string; voice: string; transcription: string;
-}>) => NavigatorOpenAI;
-
-export function startEhrNavigatorLocal(options?: { projectRoot?: string; envFile?: string; cataloguePath?: string;
+export function startEhrNavigatorLocal(options?: { projectRoot?: string; envFile?: string; cataloguePath?: string | false;
   applicationName?: string;
-  providerFactory?: NavigatorBackendProviderFactory;
   knowledge?: { source: string; format?: 'markdown'; autoRefresh?: boolean } }): void;
