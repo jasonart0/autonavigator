@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { NavigatorMicrophone } from './microphone';
 import {
   AutoNavigatorComponent,
+  createNavigatorProjectBridge,
   extendNavigatorKnowledge,
   provideAutoNavigator,
 } from '../public-api';
@@ -65,14 +66,17 @@ async function setup(
     sensitive?: boolean;
     catalogue?: NavigatorKnowledge;
     defaultMode?: NavigatorMode;
+    manualNavigation?: Pick<NavigatorHostBridge, 'describeManualNavigationControl' | 'executeManualNavigation'>;
+    onKnowledgeChanged?: NavigatorHostBridge['onKnowledgeChanged'];
     display?: Pick<
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
-      'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot'
+      'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot' | 'manualNavigationRoot' |
+      'preparation' | 'observation'
     >;
   } = {},
 ) {
-  const knowledge = structuredClone(options.catalogue || catalogue);
+  let knowledge = structuredClone(options.catalogue || catalogue);
   if (options.sensitive) {
     const step = knowledge.features[0].workflows![0].steps[0];
     step.risk = 'save';
@@ -86,10 +90,12 @@ async function setup(
     '<h2 id="scribe-title">AI Scribe</h2><button id="draft">Generate synthetic sample</button>';
   document.body.append(region);
   const bridge = {
+    ...options.manualNavigation,
+    onKnowledgeChanged: options.onKnowledgeChanged,
     isAuthenticated: vi.fn(() => true),
     hasPermission: vi.fn((_permission: string) => permitted),
     sanitizeRequest: vi.fn((request: string) => request.trim()),
-    loadKnowledge: vi.fn(async () => knowledge),
+    loadKnowledge: vi.fn<NavigatorHostBridge['loadKnowledge']>(async () => knowledge),
     readContext: () => ({ screenId, visibleControlIds: ['draft', 'unregistered-record'] }),
     getControl: vi.fn((id: string) => region.querySelector<HTMLElement>('#' + id)),
     navigate: vi.fn(async (id: string) => {
@@ -189,8 +195,10 @@ async function setup(
     region,
     explain,
     runWorkflow,
+    openScreen: (id: string) => (screenId = id),
     completeUserAction: () => revision++,
     revoke: () => (permitted = false),
+    setKnowledge: (current: NavigatorKnowledge) => { knowledge = structuredClone(current); },
   };
 }
 
@@ -201,6 +209,136 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  it('prepares, reuses, updates and removes host workflow knowledge without changing the library', async () => {
+    let changed: (() => void) | undefined;
+    const journal = new Map<string, unknown>();
+    let revision = 'fixture:app1:navigator1:manual1:access1';
+    const onStatus = vi.fn();
+    const ask = vi.fn<NavigatorBrainProvider['explain']>().mockResolvedValue({
+      intent: 'unsupported', explanation: 'No verified feature matches.',
+    });
+    const host = await setup({
+      brain: { explain: ask },
+      onKnowledgeChanged: (refresh) => { changed = refresh; return () => { changed = undefined; }; },
+      display: { preparation: {
+        revision: () => revision, onStatus,
+        store: {
+          read: async (key) => journal.get(key),
+          write: async (key, entries) => { journal.set(key, entries); },
+        },
+      } },
+    });
+    const coverage = vi.fn();
+    host.component.coverageChanged.subscribe(coverage);
+    host.openScreen('scribe');
+    await vi.waitFor(() => expect(onStatus.mock.lastCall?.[0]).toMatchObject({ state: 'ready', prepared: 1 }));
+    await host.explain('Show me AI Scribe', 'demo');
+    expect(ask).not.toHaveBeenCalled();
+    expect(coverage).toHaveBeenLastCalledWith(expect.objectContaining({
+      status: 'verified', verifiedStepIds: ['generate-sample'], remainingStepIds: [],
+    }));
+    changed!();
+    await vi.waitFor(() => expect(onStatus.mock.lastCall?.[0]).toMatchObject({ cacheHits: 1, prepared: 1 }));
+    const updated = structuredClone(catalogue);
+    updated.features = [{ ...updated.features[0], name: 'Training Notes' }];
+    host.setKnowledge(updated);
+    revision = 'fixture:app2:navigator1:manual1:access1';
+    changed!();
+    await vi.waitFor(() => expect(onStatus.mock.lastCall?.[0]).toMatchObject({ cacheHits: 0, prepared: 1, state: 'ready' }));
+    await host.explain('Show me Training Notes', 'demo');
+    expect(ask).not.toHaveBeenCalled();
+    revision = 'fixture:app3:navigator1:manual1:access1';
+    host.setKnowledge({ ...updated, modules: [], features: [], controls: [] });
+    changed!();
+    await vi.waitFor(() => expect(onStatus.mock.lastCall?.[0]).toMatchObject({ state: 'limited', prepared: 0 }));
+    await host.explain('Show me Training Notes', 'demo');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(host.bridge.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs every prepared demo in a requested module and reports a documented feature without a plan', async () => {
+    const source = structuredClone(catalogue);
+    source.features = [
+      source.features[0],
+      { ...source.features[0], id: 'review', name: 'Draft Review' },
+      { id: 'history', name: 'History', description: 'View the history of synthetic drafts.' },
+    ];
+    source.modules = [{ ...source.modules[0], featureIds: ['scribe', 'review', 'history'] }];
+    const onStatus = vi.fn();
+    const ask = vi.fn<NavigatorBrainProvider['explain']>();
+    const host = await setup({ catalogue: source, brain: { explain: ask },
+      display: { preparation: { revision: () => 'module-fixture', onStatus } } });
+    const coverage = vi.fn();
+    host.component.coverageChanged.subscribe(coverage);
+    host.openScreen('scribe');
+    await vi.waitFor(() => expect(onStatus.mock.lastCall?.[0]).toMatchObject({ state: 'partially-ready', prepared: 2 }));
+    await host.explain('Show me all Documentation features', 'demo');
+    expect(ask).not.toHaveBeenCalled();
+    expect(coverage.mock.calls.flatMap(([value]) => value.status === 'verified' ? [value.featureId] : []))
+      .toEqual(['scribe', 'review']);
+    expect(host.component.voiceNotice()).toContain('No verified demo is available for History');
+  });
+
+  it('turns a manual-grounded Show me request into a verified inner demo', async () => {
+    let workspace: HTMLElement | null = null;
+    const manual = { id: 'manual', name: 'User Manual', description: 'Host product guidance.' };
+    const { explain, fixture, region, voice } = await setup({
+      catalogue: { ...catalogue, features: [manual], modules: [], manualKnowledge: true },
+      manualNavigation: {
+        describeManualNavigationControl: (element) => element.id === 'vitals-navigation'
+          ? { id: 'vitals-navigation', label: 'Vitals' } : null,
+        executeManualNavigation: (id) => workspace?.querySelector<HTMLElement>('#' + id)?.click(),
+      },
+      display: {
+        manualNavigationRoot: () => workspace, screenGuideRoot: () => workspace,
+        presentation: { demoOnExplain: true },
+      },
+      brain: { explain: async () => ({
+        intent: 'recommendation', featureId: manual.id, explanation: 'Vitals shows visit measurements.',
+        manualGrounded: true, manualSources: ['Encounter Modules - Examination'],
+        manualPath: ['Encounters', 'Open the encounter', 'Vitals'],
+      }) },
+    });
+    region.innerHTML = `
+      <div data-auto-navigator-view-scope>
+        <button id="vitals-navigation" type="button" data-auto-navigator-view aria-controls="manual-vitals" aria-current="false">Vitals</button>
+        <section id="manual-vitals"></section>
+      </div>
+    `;
+    workspace = region;
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+    const inner = region.querySelector('button')!;
+    inner.addEventListener('click', () => inner.setAttribute('aria-current', 'true'));
+    await explain('Vitals', 'guide');
+    fixture.detectChanges();
+    expect(inner.getAttribute('aria-current')).toBe('true');
+    expect(voice.mock.calls.map(([input]) => input.text)).toEqual([
+      'Next, go to Vitals.', 'Vitals shows visit measurements.',
+    ]);
+    const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(root.querySelector('.anv-feedback')?.textContent).toContain('Encounter Modules - Examination');
+  });
+
+  it.each([
+    [404, 'Navigator service is not connected to this app URL'],
+    [200, 'Navigator service is not connected to this app URL'],
+    [401, 'Sign in again on this app URL'],
+    [403, 'Your current session does not have access to Navigator'],
+  ])('explains a Navigator knowledge response (%i) without starting a walkthrough', async (status, message) => {
+    const brain = vi.fn<NavigatorBrainProvider['explain']>();
+    const mock = await setup({ brain: { explain: brain } });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<!doctype html>', {
+      status, headers: { 'Content-Type': 'text/html' },
+    })));
+    const bridge = createNavigatorProjectBridge({ isAuthenticated: () => true });
+    mock.bridge.loadKnowledge.mockImplementation(bridge.loadKnowledge);
+
+    await mock.explain('add patien', 'guide');
+
+    expect(mock.component.notice()).toContain(message);
+    expect(brain).not.toHaveBeenCalled();
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+  });
   it('offers a read-only guide for an unknown feature after the user opens its screen', async () => {
     let activeRoot: HTMLElement | null = null;
     const brain = { explain: vi.fn<NavigatorBrainProvider['explain']>().mockResolvedValue({
@@ -565,6 +703,7 @@ describe('Auto Navigator public integration', () => {
     listen.mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce({ code: 'NAVIGATOR_UNMATCHED_TRANSCRIPT' })
       .mockImplementationOnce(() => new Promise((resolve) => { clarifyListening = resolve; }))
+      .mockImplementationOnce(() => new Promise(() => {}))
       .mockImplementationOnce(
         () => new Promise((resolve) => { finishListening = () => resolve(undefined); }),
       );
@@ -580,7 +719,8 @@ describe('Auto Navigator public integration', () => {
       fixture.detectChanges();
       expect(root.querySelector('.anv-call-status')?.textContent).toContain('Say the feature name');
       clarifyListening('Explain AI Scribe');
-      await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(4));
+      await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(5));
+      expect(listen.mock.calls[3][2]).toEqual(expect.any(Function));
       expect(voice).toHaveBeenCalled();
       expect(bridge.execute).not.toHaveBeenCalled();
       fixture.detectChanges();
@@ -805,6 +945,8 @@ describe('Auto Navigator public integration', () => {
           !('passive' in options)
         ) {
           queueMicrotask(() => {
+            expect(mock.bridge.navigate).not.toHaveBeenCalled();
+            mock.openScreen('scribe');
             listener({
               target: mock.region.querySelector('#draft'),
               isTrusted: true,
@@ -865,6 +1007,19 @@ describe('Auto Navigator public integration', () => {
     expect(mock.component.focus()).toBeNull();
   });
 
+  it('replays an explicitly selected workflow and rechecks its permissions', async () => {
+    const mock = await setup();
+    await mock.runWorkflow('demo');
+    expect(mock.bridge.execute).toHaveBeenCalledOnce();
+    mock.component.replay();
+    await vi.waitFor(() => expect(mock.bridge.execute).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mock.component.feedback()).toBe(true));
+    mock.revoke();
+    mock.component.replay();
+    await vi.waitFor(() => expect(mock.component.notice()).toContain('could not verify'));
+    expect(mock.bridge.execute).toHaveBeenCalledTimes(2);
+  });
+
   it('stops immediately when the host handles sessionStarted by stopping the session', async () => {
     const mock = await setup();
     mock.component.sessionStarted.subscribe(() => mock.component.stop());
@@ -919,6 +1074,8 @@ describe('Auto Navigator public integration', () => {
     mock.component.togglePause();
     await running;
     expect(mock.bridge.execute).toHaveBeenCalledTimes(1);
+    const pausedScript = mock.voice.mock.calls[0][0].text;
+    expect(mock.voice.mock.calls.filter(([line]) => line.text === pausedScript)).toHaveLength(1);
   });
 
   it('moves the toolbar with the move handle and keeps it on screen', async () => {
@@ -975,8 +1132,8 @@ describe('Auto Navigator public integration', () => {
     mock.component.togglePause();
     mock.component.togglePause();
     await running;
-    const narrated = mock.voice.mock.calls.length;
-    expect(narrated).toBe(4);
+    expect(mock.voice).toHaveBeenCalledTimes(3);
+    expect(mock.playback).toHaveBeenCalledTimes(4);
     expect(mock.bridge.execute).toHaveBeenCalledOnce();
   });
 

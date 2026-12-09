@@ -25,7 +25,7 @@ let passed = false;
 try {
   writeFileSync(
     join(preview, 'bundle.js'),
-    await bundleFixture(new URL('./preview.ts', import.meta.url)),
+    await bundleFixture(new URL(process.argv.includes('--spa') ? './spa-preview.ts' : './preview.ts', import.meta.url)),
   );
   writeFileSync(
     page,
@@ -34,7 +34,22 @@ try {
 <script src="bundle.js"></script>`,
   );
 
-  const dom = execFileSync(
+  const dom = process.env.NAVIGATOR_PLAYWRIGHT_MODULE
+    ? await (async () => {
+      const { chromium } = await import(pathToFileURL(process.env.NAVIGATOR_PLAYWRIGHT_MODULE).href);
+      const browser = await chromium.launch({ executablePath: chrome, headless: true });
+      try {
+        const browserPage = await browser.newPage();
+        await browserPage.goto(pathToFileURL(page).href);
+        await browserPage.locator('#results[data-status="passed"], #results[data-status="failed"]').waitFor({
+          state: 'attached', timeout: 35_000,
+        });
+        return await browserPage.content();
+      } finally {
+        await browser.close();
+      }
+    })()
+    : execFileSync(
     chrome,
     [
       '--headless',

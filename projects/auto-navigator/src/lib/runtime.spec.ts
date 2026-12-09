@@ -55,4 +55,42 @@ describe('Navigator runtime boundaries', () => {
       URL.revokeObjectURL = revoke;
     }
   });
+
+  it('appends a progressive MP3 chunk before the response ends and cancels it on Stop', async () => {
+    const media = document.createElement('audio');
+    vi.spyOn(media, 'pause').mockImplementation(() => {});
+    vi.spyOn(media, 'play').mockResolvedValue();
+    const source = new EventTarget();
+    const buffer = new EventTarget();
+    const append = vi.fn(() => queueMicrotask(() => buffer.dispatchEvent(new Event('updateend'))));
+    const addSourceBuffer = vi.fn(() => Object.assign(buffer, { appendBuffer: append }));
+    const endOfStream = vi.fn();
+    vi.stubGlobal('MediaSource', class {
+      constructor() { return Object.assign(source, { addSourceBuffer, endOfStream }); }
+    });
+    const create = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:navigator-stream');
+    URL.revokeObjectURL = vi.fn();
+    const cancel = vi.fn();
+    const stream = new ReadableStream({
+      start: (controller) => controller.enqueue(new Uint8Array([1, 2, 3])), cancel,
+    });
+    const run = new AbortController();
+    try {
+      const played = playAudio({ createElement: () => media } as unknown as Document,
+        stream, run.signal, vi.fn(), vi.fn(), undefined, undefined, 1.5);
+      source.dispatchEvent(new Event('sourceopen'));
+      await vi.waitFor(() => expect(append).toHaveBeenCalledOnce());
+      expect(endOfStream).not.toHaveBeenCalled();
+      expect(media.playbackRate).toBe(1.5);
+      run.abort();
+      await expect(played).rejects.toMatchObject({ name: 'AbortError' });
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      URL.createObjectURL = create;
+      URL.revokeObjectURL = revoke;
+      vi.unstubAllGlobals();
+    }
+  });
 });

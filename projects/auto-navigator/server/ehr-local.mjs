@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { createEhrNavigatorHandler } from './ehr-configured-handler.mjs';
 
-export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: configuredEnv,
+export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: configuredEnv, cataloguePath, knowledge, providerFactory, applicationName,
   createNavigatorProjectAssistant, createNavigatorProjectDiscovery }) {
   const origin = 'https://localhost:4361';
   const projectRoot = resolve(root);
@@ -19,21 +19,21 @@ export function startEhrLocal({ projectRoot: root = process.cwd(), envFile: conf
   const hostEnv = resolve(projectRoot, '.local/navigator.env');
   const navigatorEnv = resolve(projectRoot, 'src/app/navigator/.env');
   const envFile = configuredEnv || process.env.AUTO_NAVIGATOR_ENV_FILE ||
-    (existsSync(navigatorEnv) ? navigatorEnv : undefined) ||
-    (existsSync(hostEnv) ? hostEnv : undefined);
-  const lookup = ['demos', 'explainers', 'combos'].map((name) =>
-    [name, resolve(projectRoot, 'src/app/navigator', `${name}.config.json`)]);
+    (existsSync(hostEnv) ? hostEnv : undefined) ||
+    (existsSync(navigatorEnv) ? navigatorEnv : undefined);
   const settings = envFile && existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
   const sandboxBase = process.env.AUTO_NAVIGATOR_SANDBOX_API_BASE ?? settings.AUTO_NAVIGATOR_SANDBOX_API_BASE;
   const allowSandboxDemo = Boolean(sandboxBase && new URL(sandboxBase).href === apiBase.href);
-  const packagedCatalogue = new URL('./ehr-catalogue.json', import.meta.url);
-  const defaultCatalogue = existsSync(packagedCatalogue) ? packagedCatalogue : new URL('../src/lib/ehr-catalogue.json', import.meta.url);
-  const catalogue = lookup.some(([, path]) => existsSync(path)) ? Object.fromEntries(lookup.map(([name, path]) =>
-    [name, existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : []])) :
-    JSON.parse(readFileSync(defaultCatalogue, 'utf8'));
+  const manualPath = knowledge?.source ?? process.env.AUTO_NAVIGATOR_MANUAL_FILE ?? settings.AUTO_NAVIGATOR_MANUAL_FILE;
+  const catalogueFile = cataloguePath || !manualPath
+    ? resolve(projectRoot, cataloguePath ?? 'src/app/navigator/catalogue.json') : undefined;
+  const catalogue = catalogueFile && existsSync(catalogueFile)
+    ? JSON.parse(readFileSync(catalogueFile, 'utf8')).workflows : undefined;
   const handle = createEhrNavigatorHandler({
     apiBase, projectRoot, envFile, createNavigatorProjectAssistant, createNavigatorProjectDiscovery,
-    catalogue, allowSandboxDemo,
+    catalogue: catalogue ?? {}, allowSandboxDemo, providerFactory,
+    applicationName: applicationName ?? process.env.AUTO_NAVIGATOR_APPLICATION_NAME ?? settings.AUTO_NAVIGATOR_APPLICATION_NAME,
+    knowledge: manualPath ? { ...knowledge, source: resolve(projectRoot, manualPath) } : undefined,
   });
 
   const recent = [];

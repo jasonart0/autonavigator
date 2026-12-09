@@ -228,6 +228,7 @@ export function brainRequest(
     mode,
     applicationName: safeText(applicationName, 120) || 'Application',
     catalogueVersion: safeText(knowledge.version, 100),
+    ...(knowledge.manualKnowledge ? { manualKnowledge: true } : {}),
     context: approvedContext(knowledge, bridge),
     previousFeatureId: previous?.id,
     previousStepId: previousStepIsApproved ? previousStepId : undefined,

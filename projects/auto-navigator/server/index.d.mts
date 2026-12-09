@@ -14,7 +14,7 @@ export interface NavigatorOpenAI {
   }[]; completed: readonly string[] }, signal?: AbortSignal): Promise<string | null>;
   /** Input must be rebuilt from the authenticated user's approved host catalogue. */
   explain(
-    approvedInput: NavigatorBrainRequest,
+    approvedInput: NavigatorBrainRequest & { manualSections?: readonly { heading: string; text: string }[]; manualOverview?: boolean },
     signal?: AbortSignal,
   ): Promise<NavigatorBrainDecision>;
   /** Narrate only text approved under the host's data and usage policies. */
@@ -79,12 +79,16 @@ export interface NavigatorProjectAssistantOptions<Caller> {
   applicationName: string;
   apiEndpoint?: string;
   openAI?: NavigatorOpenAIOptions;
+  /** Backend-only adapter for additional supported providers chosen by the host environment. */
+  providerFactory?: NavigatorBackendProviderFactory;
+  knowledge?: { source: string | URL; format?: 'markdown'; autoRefresh?: boolean };
   authenticate(request: Request, signal: AbortSignal): Caller | null | Promise<Caller | null>;
   allowFeature(
     feature: NavigatorDiscoveredFeature, caller: Caller, signal: AbortSignal,
   ): boolean | Promise<boolean>;
   sanitizeQuestion(
     text: string, caller: Caller, signal: AbortSignal, kind?: 'transcribe',
+    context?: { knowledge: NavigatorKnowledge; module?: NavigatorKnowledge['modules'][number] },
   ): string | null | undefined | Promise<string | null | undefined>;
   approveNarration?(text: string, caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
   allowTranscription?(caller: Caller, signal: AbortSignal): boolean | Promise<boolean>;
@@ -94,7 +98,10 @@ export interface NavigatorProjectAssistantOptions<Caller> {
 
 export function createNavigatorProjectAssistant<Caller>(
   options: NavigatorProjectAssistantOptions<Caller>,
-): { handle(request: Request): Promise<Response> };
+): {
+  handle(request: Request): Promise<Response>;
+  prepare(signal?: AbortSignal): Promise<{ manualSections: number; manualRevision?: string; elapsedMs: number }>;
+};
 
 type ConfiguredNarrationCopy = {
   id: string; name: string; description: string; permission?: string; aliases?: readonly string[];
@@ -111,4 +118,11 @@ export function createConfiguredNarration(config: {
   approve(text: string, hasPermission: (permission: string) => boolean): boolean | undefined;
 };
 
-export function startEhrNavigatorLocal(options?: { projectRoot?: string; envFile?: string }): void;
+export type NavigatorBackendProviderFactory = (selection: Readonly<{
+  brain: string; voice: string; transcription: string;
+}>) => NavigatorOpenAI;
+
+export function startEhrNavigatorLocal(options?: { projectRoot?: string; envFile?: string; cataloguePath?: string;
+  applicationName?: string;
+  providerFactory?: NavigatorBackendProviderFactory;
+  knowledge?: { source: string; format?: 'markdown'; autoRefresh?: boolean } }): void;

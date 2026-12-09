@@ -24,6 +24,7 @@ const manifest = JSON.parse(readFileSync(join(library, 'package.json'), 'utf8'))
 const serverFiles = [
   'index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs',
   'configured-narration.mjs', 'ehr-configured-handler.mjs', 'ehr-local.mjs', 'ehr-proxy.json',
+  'manual-knowledge.mjs', 'provider-budget.mjs',
 ];
 
 function writeJson(path, data) {
@@ -50,8 +51,7 @@ try {
   const tsconfig = join(stage, 'tsconfig.json');
   writeJson(packageConfig, {
     dest: './output',
-    assets: [...serverFiles.map((file) => 'server/' + file),
-      { glob: 'ehr-catalogue.json', input: 'src/lib', output: 'server' }],
+    assets: serverFiles.map((file) => 'server/' + file),
     lib: { entryFile: 'src/public-api.ts' },
   });
   writeJson(tsconfig, {

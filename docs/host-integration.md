@@ -1,14 +1,76 @@
 # Host integration
 
+## EHR manual as the source for explanations and demos
+
+Keep `navigator-manual.md` in the host project and set
+`knowledge: { source: 'navigator-manual.md', format: 'markdown', autoRefresh: true }`
+in `startEhrNavigatorLocal`. Remove the catalogue import and `catalogue` argument from
+the host's `createEhrNavigator` config and omit `cataloguePath` from the runner. With a
+manual configured, the runner only reads a catalogue if a path to it is supplied explicitly.
+The authenticated backend ranks manual sections and refreshes its index after changes.
+
+Write the complete path as `**Navigation:** Main area > Inner tab > Destination` under
+each feature heading. For a group of features sharing a parent path, a numbered
+`Feature label - description` entry lets Navigator find the named child view. Use the
+host's visible label or accessible name. **Show me Vitals in Encounter** can then match
+the documented parent path and the Vitals view.
+
+Navigator follows unique, visible ARIA tabs and verifies the selected tab panel before
+moving deeper. For custom read-only navigation such as the Encounter side rail, the host
+can put `data-auto-navigator-view-scope` on the active workspace containing the control
+and destination. On each approved button or link, set `data-auto-navigator-view`,
+`aria-controls` to the destination element ID, and update `aria-current` to `true`
+when its destination becomes active. Expose the authorized workspace through
+`screenGuideRoot` and, if needed, the navigation area through `manualNavigationRoot`.
+Supply `describeManualNavigationControl(element)` and
+`executeManualNavigation(controlId, signal)` on the host bridge. With `createEhrNavigator`,
+pass those callbacks in its `manualNavigation` option. Resolve a static label and an opaque ID
+from the host's reviewed mapping. In the execution callback, recheck authentication, current
+permissions, and that the registered control is still available, then invoke the host action.
+The semantic tab and view attributes let Navigator verify the destination.
+
+Patient selection and opening a specific encounter are manual prerequisites. After
+opening the encounter, repeat the request to demo an approved inner view. Navigator
+highlights and narrates verified navigation. The response also lists the manual sections used.
+
+## Prepare workflows and observe SPA controls
+
+Enable `preparation` and `observation` on your Navigator config. Pass a stable authorized
+workspace root to `observation.root` and resolve live controls using the bridge's
+`getControl`. Register static labels, field descriptions and allowed options in host
+product metadata. Navigator reads structural state for registered controls, including
+visibility, disabled state, required fields and active tabs. Only authorized control IDs
+can be included in model context. Keep clinical data out of product metadata.
+
+Set `preparation.revision()` to a non-secret namespace that changes with the host version,
+installed Navigator version, manual digest, control/workflow registry and permission scope.
+Signal access or registration changes with `onAccessChanged` and `onKnowledgeChanged`.
+The optional preparation store can read and write workflow references in host-approved
+storage. Scope the store to the host and current authorization. Current host registrations
+and permissions govern every use of a stored reference. A matching request can start
+an approved read-only demo. Richer or ambiguous requests continue through the assistant.
+
+Hosts using `createNavigatorProjectAssistant` can call `assistant.prepare(signal)` during
+authorized startup. This warms the manual search index and returns its section count and
+digest. The authenticated knowledge endpoint also warms it without a provider call.
+`preparation.onStatus` reports readiness, workflow counts, reference cache hits and elapsed
+time. Subscribe to `coverageChanged` for bridge-verified and remaining steps. Enable
+`prefetchNarration` to prepare one upcoming verified line with a non-streaming voice provider.
+Streaming providers continue to stream through their host endpoint.
+
 ## Single-config EHR integration
 
 Install the package for your Angular version using the commands below. Copy `navigator.config.ts`
 and `navigator.component.ts` from [the automatic EHR example](../examples/ehr-automatic) into
 `src/app/navigator`. In the standalone header, import `EhrNavigatorComponent` from that folder,
-add it to `imports`, and mount `<ehr-navigator />` once. Use that wrapper in place of any previous
-Navigator wrapper. If your wrapper uses `createDiscoveredNavigator`, replace its config with the
-example's `createEhrNavigator` config to enable the packaged tutorials. Leave the three authored
-JSON lists out of the host when using the packaged catalogue, so the server uses the same narration.
+add it to `imports`, and mount `<ehr-navigator />` once. Pass the host's `catalogue.json` to
+`createEhrNavigator`. Navigator uses `features` for explanatory entries and only uses
+`workflows.demos`, `workflows.explainers`, and `workflows.combos` for registered workflows and
+narration. Keep reviewed selectors, destination checks, and permissions in the host catalogue.
+Inventory path labels are descriptive and do not become clicks. The local server reads the same
+`src/app/navigator/catalogue.json`. Without a host catalogue, the integration uses AI discovery
+without authored EHR paths.
+If the host has no catalogue yet, start with the example's `catalogue.json`.
 
 Click **EHR Navigator**, expand **Browse app features**, and choose **Run tutorial demo** under a
 feature such as **Scheduler**. The button is available for a verified walkthrough when the module
@@ -17,7 +79,7 @@ as “Show me the full Scheduler module from start to finish.” A module tutori
 introduces the workspace, and walks through the approved controls before announcing completion.
 Scheduler demonstrates the calendar, search field, and Patient Appointments. The separate
 **New Appointment** tutorial opens a blank form for users with the required permission.
-The packaged walkthroughs open approved views
+The registered walkthroughs open approved views
 or blank forms. They do not enter or submit records. AI Scribe's sample tutorial requires a host
 preview integration. Other discoverable features can use the sandbox demo below if Navigator can
 verify a matching action.
@@ -29,6 +91,11 @@ Local guidance shows fixed captions and highlights, with no automatic clicks or 
 Other hosts can opt in with `screenGuideRoot`, a callback that returns the current authorized
 screen element. The guide skips controls inside tables or grids and does not read form values.
 
+When upgrading from a version with bundled workflows, review
+[`catalogue.workflows.json`](../examples/ehr-automatic/catalogue.workflows.json) and put the
+approved `demos`, `explainers`, and `combos` into the `workflows` property of your existing
+catalogue. Preserve existing inventory entries. Do not put provider credentials in that file.
+
 Set `AUTO_NAVIGATOR_OPENAI_API_KEY` in this host's backend environment or private
 `.local/navigator.env`. To use a different private file, set `AUTO_NAVIGATOR_ENV_FILE`.
 The existing host `src/app/navigator/.env` location is also supported for older integrations.
@@ -38,12 +105,24 @@ clicks, including submit actions, set
 `AUTO_NAVIGATOR_SANDBOX_API_BASE` to the exact HTTPS `APIEndpoint` of the isolated EHR demo environment,
 including the trailing slash. The sandbox must isolate its data and outbound services from live EHR.
 The runner checks that its configured API base matches before authorizing demo actions.
+Navigator asks for confirmation before executing each discovered action because a matching label
+does not classify the action's risk. Authored workflows use their registered risk and confirmation.
 
 From the EHR project root, start the packaged local runner with the following command.
 
 ```powershell
 node.exe --input-type=module -e "import { startEhrNavigatorLocal } from 'auto-navigator/server'; startEhrNavigatorLocal()"
 ```
+
+To ground AI explanations in your reviewed Markdown manual, set
+`AUTO_NAVIGATOR_MANUAL_FILE=navigator-manual.md` in the private runner configuration, or
+pass `knowledge: { source: 'navigator-manual.md', format: 'markdown', autoRefresh: true }`
+to the runner. The path is relative to the host root. The backend caches the parsed sections
+and sends only the most relevant excerpts. Use synthetic documentation and keep sensitive
+records and credentials out of that source. Manual excerpts are primary explanatory context.
+A demo request can select an approved workflow when the manual topic and navigation labels
+match its registered entry point. For catalogue-free demos, use the
+[manual-only integration](#ehr-manual-as-the-source-for-explanations-and-demos).
 
 Open `https://localhost:4361/` and sign in with a sandbox user who can access the module. Ask for a
 task, such as “Show me how to book a Scheduler appointment.” The assistant matches the task to an
@@ -138,10 +217,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.9.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.19.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.9-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.19-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep
@@ -627,6 +706,19 @@ the backend. The Angular component also accepts other host-provided brain and vo
 By default, it uses `gpt-5.4-mini` with low reasoning effort for decisions and `gpt-4o-mini-tts`
 for narration. Requests without reasoning use a 400-token cap. Apply any per-user quotas or
 spending limits through the host's existing API controls.
+
+Use the host's private `navigator.env` with the
+[placeholder example](../examples/ehr-automatic/navigator.env.example). Provider selection,
+models, reasoning, delivery, and upstream timeouts can change through that file and a backend
+restart. The built-in adapter supports OpenAI. A host with an additional backend adapter can
+register a `providerFactory` for its configured providers. Adding a key by itself does not enable
+another provider. Never import this file into Angular or serve it as an asset.
+
+`AUTO_NAVIGATOR_API_REQUESTS_PER_MINUTE` limits upstream attempts per process. The optional
+`AUTO_NAVIGATOR_SPEND_LIMIT_USD_PER_HOUR` uses the three `AUTO_NAVIGATOR_RESERVE_*_USD` values to
+reserve an allowance before each request. These are operator-chosen conservative allowances,
+not measured charges. The counters reset on restart and are independent across processes.
+Use project billing controls or a shared host quota for an organization-wide enforcement point.
 
 `transcriptionModel` defaults to `gpt-transcribe`. Use `reasoningEffort` and
 `workflowReasoningEffort` only with an OpenAI model that supports the chosen values.

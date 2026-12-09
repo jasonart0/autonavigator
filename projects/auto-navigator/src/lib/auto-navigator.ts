@@ -20,23 +20,27 @@ import {
 import type {
   NavigatorBrainDecision,
   NavigatorBrainRequest,
+  NavigatorCoverage,
   NavigatorKnowledge,
   NavigatorLocation,
   NavigatorMode,
 } from './contracts';
 import { NAVIGATOR_CONFIG } from './provider';
-import { approvedFeatures, brainRequest, registered, safeText, verifiedPresentationDemo, verifiedWorkflow } from './policy';
+import { approvedContext, approvedFeatures, brainRequest, registered, safeText, verifiedPresentationDemo, verifiedWorkflow } from './policy';
 import { abortable, bounded } from './runtime';
 import { SessionNarration, type SessionPhase } from './session-narration';
 import { buildRequestContext, relatedTopics, type RequestContext, type RequestOption } from './feature-discovery';
 import { planWalkthrough, presentationLines } from './walkthrough-plan';
 import { runWalkthrough } from './walkthrough';
-import { brainErrorMessage, missingBrainMessage, providerErrorCode, retryableVoiceInputMessage } from './provider-errors';
+import { brainErrorMessage, knowledgeErrorMessage, missingBrainMessage, providerErrorCode, retryableVoiceInputMessage } from './provider-errors';
 import { NavigatorMicrophone } from './microphone';
 import { NavigatorScreenRecording } from './screen-recording';
 import { NavigatorToolbarDrag } from './toolbar-drag';
 import { runAutomaticDemo } from './automatic-demo';
+import { runManualNavigation } from './manual-navigation';
 import { screenGuideSteps, visibleGuideElement, type ScreenGuideStep } from './screen-guide';
+import { observeNavigatorControls } from './control-observation';
+import { NavigatorPreparation } from './preparation';
 
 interface Run {
   id: string;
@@ -44,6 +48,8 @@ interface Run {
   controller: AbortController;
   started?: boolean;
   local?: boolean;
+  observation?: ReturnType<typeof observeNavigatorControls>;
+  coverage?: NavigatorCoverage;
 }
 type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
 
@@ -62,6 +68,7 @@ type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
   styleUrl: './auto-navigator.css',
 })
 export class AutoNavigatorComponent implements OnDestroy {
+  readonly coverageChanged = output<NavigatorCoverage>();
   readonly recordingEnabled = input(true, { alias: 'recording', transform: booleanAttribute });
   readonly dialogEnabled = input(true, { alias: 'dialog', transform: booleanAttribute });
   readonly voiceEnabled = input(true, { alias: 'voice', transform: booleanAttribute });
@@ -75,6 +82,10 @@ export class AutoNavigatorComponent implements OnDestroy {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly host = this.config?.hostBridge;
+  private readonly preparation = this.host && this.config?.preparation
+    ? new NavigatorPreparation(this.host, this.config.preparation,
+      (signal) => bounded(signal, (cancel) => this.loadCatalogue(cancel)))
+    : undefined;
   private readonly requestDialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
   private readonly providers = this.config?.providers;
   protected readonly hasVoice = computed(() => this.voiceEnabled() && !!this.providers?.voice);
@@ -112,7 +123,8 @@ export class AutoNavigatorComponent implements OnDestroy {
   private pauseWait?: Promise<void>;
   private previousFeature?: string;
   private previousStep?: string;
-  private lastRun?: { request: string; mode: NavigatorMode; topics: readonly string[] };
+  private lastRun?: { request: string; mode: NavigatorMode; topics: readonly string[];
+    selection?: WorkflowSelection; moduleUnavailable?: readonly string[] };
   private target?: NavigatorLocation;
   private demoTarget?: HTMLElement;
   protected readonly screenGuideAvailable = computed(() =>
@@ -132,6 +144,8 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected readonly requestContext = signal<RequestContext | null>(null);
   readonly feedback = signal(false);
   protected readonly presentationRecap = signal('');
+  protected readonly manualSources = signal<readonly string[]>([]);
+  protected readonly manualExpected = signal(false);
   protected readonly topicChoices = signal<{ module: boolean; topics: RequestOption[] } | null>(null);
   protected readonly offeredWorkflow = signal<(WorkflowSelection & { demo: boolean }) | null>(null);
   protected readonly canReplay = signal(false);
@@ -152,6 +166,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly confirmation = signal('');
   readonly followUp = signal(false);
   readonly audioReady = this.sessionNarration.audioReady;
+  protected readonly narrationRate = this.sessionNarration.rate;
   readonly progress = signal('');
   protected readonly stepNumber = computed(() => this.progress().split(' / ')[0]);
   readonly focus = signal<{
@@ -221,6 +236,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         if (!voice || (!microphone && !this.voiceCall())) this.microphone.cancel();
         if (!voice) {
           this.sessionNarration.stop();
+          this.sessionNarration.cancelPrefetch();
           this.voiceNotice.set('');
         }
       });
@@ -234,6 +250,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       },
     });
     this.available.set(this.host.isAuthenticated());
+    this.preparation?.start();
     this.unsubscribe = this.host.onAccessChanged?.(() => {
       this.screenRecording.reset();
       this.close();
@@ -242,6 +259,8 @@ export class AutoNavigatorComponent implements OnDestroy {
       this.lastRun = undefined;
       this.prompt.set('');
       this.available.set(this.host!.isAuthenticated());
+      this.preparation?.reset();
+      this.preparation?.start();
     });
     this.unsubscribeKnowledge = this.host.onKnowledgeChanged?.(() => {
       const wasOpen = this.modal();
@@ -249,6 +268,8 @@ export class AutoNavigatorComponent implements OnDestroy {
       this.lastRun = undefined;
       this.previousFeature = undefined;
       this.previousStep = undefined;
+      this.preparation?.reset();
+      this.preparation?.start();
       if (wasOpen) this.open();
     });
     this.document.addEventListener(
@@ -379,7 +400,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     }
   }
 
-  private async monitorDemoVoice(run: Run, audio: AudioContext): Promise<void> {
+  private async monitorCallVoice(run: Run, audio: AudioContext): Promise<void> {
     const provider = this.providers?.transcription;
     const brain = this.providers?.brain;
     const config = this.config;
@@ -550,6 +571,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     selection?: WorkflowSelection,
     topics: readonly string[] = [],
     replayTopics = topics,
+    moduleUnavailable?: readonly string[],
   ): Promise<void> {
     const host = this.host;
     const config = this.config;
@@ -586,17 +608,34 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.feedback.set(false);
     this.narration.set('');
     this.presentationRecap.set('');
+    this.manualSources.set([]);
+    this.manualExpected.set(false);
     this.topicChoices.set(null);
     this.offeredWorkflow.set(null);
     this.voiceNotice.set('');
     this.progress.set('');
     this.phase.set('thinking');
     try {
-      const knowledge = await this.knowledge(run);
+      this.preparation?.start();
+      const preparedIndex = this.preparation?.ready();
+      const knowledge = preparedIndex?.knowledge ?? await this.knowledge(run);
+      if (config.observation) {
+        run.observation = observeNavigatorControls(host, config.observation, run.controller.signal);
+        run.observation.update(knowledge);
+      }
+      this.manualExpected.set(knowledge.manualKnowledge === true);
       const topicId = topics[0];
       const topic = topicId && approvedFeatures(knowledge, host).find(({ id }) => id === topicId);
       if (topic) request = this.sanitize(`Explain ${topic.name}`);
       if (!request) throw new Error('The requested topic is unavailable.');
+      if (!selection && !topics.length && !knowledge.manualKnowledge) {
+        const module = this.preparation?.module(preparedIndex, request);
+        if (module?.ids.length) {
+          this.clearSession();
+          await this.startRequest('demo', undefined, module.ids, module.ids, module.unavailable);
+          return;
+        }
+      }
       const input = brainRequest(
         request,
         mode,
@@ -608,9 +647,24 @@ export class AutoNavigatorComponent implements OnDestroy {
         selection,
       );
       input.applicationDescription = safeText(config.applicationDescription, 600);
+      if (run.observation && input.context.screenId) {
+        const relevant = approvedContext(topic ? { ...knowledge, features: [topic] } : knowledge, {
+          ...host,
+          readContext: () => ({ ...host.readContext(), visibleControlIds: run.observation!.visibleIds() }),
+          isAuthenticated: () => host.isAuthenticated(),
+          hasPermission: (permission) => host.hasPermission(permission),
+        });
+        input.context = relevant;
+      }
+      const prepared = !selection && !knowledge.manualKnowledge &&
+        (mode === 'demo' || config.presentation?.demoOnExplain || /\b(?:show me|demonstrate|demo|dikhao)\b/i.test(request))
+        ? this.preparation?.match(preparedIndex, request, moduleUnavailable && topicId || undefined) : undefined;
+      if (moduleUnavailable && !prepared) throw new Error('The requested module workflow changed.');
       let decision: NavigatorBrainDecision;
       try {
-        decision = await bounded(run.controller.signal, (signal) => brain.explain(input, signal));
+        decision = prepared
+          ? { intent: 'workflow', ...prepared }
+          : await bounded(run.controller.signal, (signal) => brain.explain(input, signal));
       } catch (error) {
         if (this.active(run)) this.fail(brainErrorMessage(error), false);
         return;
@@ -639,6 +693,8 @@ export class AutoNavigatorComponent implements OnDestroy {
         throw new Error('The host assistant did not approve the selected workflow.');
       }
       if (topicId && decision.featureId !== topicId) throw new Error('The assistant returned an unapproved topic.');
+      if (decision.manualGrounded) this.manualSources.set([...new Set((decision.manualSources ?? [])
+        .flatMap((title) => safeText(title, 140) || []))].slice(0, 12));
       const latest = await this.knowledge(run);
       const featurePresentation = latest.features.find(({ id }) => id === decision.featureId)?.presentation;
       const present = featurePresentation?.narration !== false && !!(
@@ -648,7 +704,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       const plan = planWalkthrough(
         latest,
         host,
-        selection
+        selection || prepared
           ? decision
           : {
               intent: 'explanation',
@@ -658,6 +714,10 @@ export class AutoNavigatorComponent implements OnDestroy {
             },
         !present && !featurePresentation?.demoWorkflowId,
       );
+      if (prepared && (latest.manualKnowledge ||
+        plan.feature.name !== knowledge.features.find(({ id }) => id === prepared.featureId)?.name ||
+        !plan.workflow?.steps.every((step) => step.risk === 'read' && step.allowDemo === true)))
+        throw new Error('The prepared demo changed.');
       const presentationDemo = config.presentation?.demoOnExplain
         ? verifiedPresentationDemo(latest, host, plan.feature) : undefined;
       const explainOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(request);
@@ -669,18 +729,29 @@ export class AutoNavigatorComponent implements OnDestroy {
         (config.defaultMode !== 'demo' || !plan.workflow?.steps.every((step) => step.allowDemo)))
         throw new Error('The host has not enabled automatic execution for this workflow.');
       const automaticDemo =
-        !selection && !explainOnly && decision.intent !== 'location' && decision.intent !== 'recommendation'
+        !selection && !explainOnly && (!knowledge.manualKnowledge || decision.manualGrounded) &&
+          decision.intent !== 'location' && decision.intent !== 'recommendation'
           ? presentationDemo
           : undefined;
       const workflow = plan.workflow || automaticDemo;
-      if (automaticDemo) run.mode = 'demo';
+      if (automaticDemo || prepared) run.mode = 'demo';
+      const wantsManualDemo = mode === 'demo' || /\b(?:demo|demonstrate|show me|walk me through|dikhao)\b/i.test(request) ||
+        (!!config.presentation?.demoOnExplain && !/^\s*(?:explain|what|where|tell me)\b/i.test(request));
+      const manualPath = !workflow && !selection && !explainOnly && config.manualNavigationRoot &&
+        host.describeManualNavigationControl && host.executeManualNavigation &&
+        decision.manualGrounded && wantsManualDemo
+        ? decision.manualPath : undefined;
+      if (manualPath?.length) run.mode = 'demo';
       const automatic = config.automaticDemo;
       const demoProvider = this.providers?.demo;
       const modeForFeature = automatic?.modes?.[plan.feature.id] ?? automatic?.modes?.[plan.feature.name] ?? 'combo';
       const authorizedDemo = () => !!automatic && host.isAuthenticated() && automatic.isAuthorized() &&
         this.document.location?.origin === automatic.sandboxOrigin;
-      const discoverDemo = !workflow && !selection && !!demoProvider && latest.automaticDemo === true && authorizedDemo() &&
-        modeForFeature !== 'explain' && decision.intent !== 'location' && !explainOnly;
+      const discoverDemo = !knowledge.manualKnowledge && !workflow && !selection && featurePresentation?.narration !== false &&
+        !!demoProvider && latest.automaticDemo === true && authorizedDemo() &&
+        modeForFeature !== 'explain' && decision.intent !== 'location' &&
+        decision.intent !== 'recommendation' && !explainOnly &&
+        !/^(?:new|add|create|edit|save|delete|open|search|print|close)$/i.test(plan.feature.name);
       if (discoverDemo) run.mode = 'demo';
       const lines = present
         ? presentationLines(config.applicationName, plan.feature, config.presentation, decision.closing)
@@ -692,17 +763,37 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (!this.active(run)) return;
       if (this.previousFeature !== plan.feature.id) this.previousStep = undefined;
       this.previousFeature = plan.feature.id;
-      if ((discoverDemo || workflow) && run.mode === 'demo' && this.callAudio)
-        void this.monitorDemoVoice(run, this.callAudio);
+      if (this.callAudio)
+        void this.monitorCallVoice(run, this.callAudio);
       if (!workflow && !topicId && decision.intent === 'location' && config.navigateOnLocation) {
         await this.showLocation(run, plan.feature.id, plan.feature.location);
       }
       const opening = lines && safeText(`${lines.intro}\n\n${plan.explanation}`);
-      if (!discoverDemo || modeForFeature !== 'demo') {
+      if (!manualPath?.length && (!discoverDemo || modeForFeature !== 'demo')) {
         if (lines && !opening) await this.say(run, lines.intro, true);
         await this.say(run, opening || plan.explanation, !workflow && !discoverDemo);
       }
-      if (discoverDemo) {
+      if (manualPath?.length) {
+        const blocked = await runManualNavigation({ document: this.document, signal: run.controller.signal,
+          root: () => config.manualNavigationRoot!(), workspace: () => this.readGuideRoot(),
+          authorized: () => this.active(run) && host.isAuthenticated(),
+          describe: (element) => host.describeManualNavigationControl!(element),
+          execute: (id, signal) => host.executeManualNavigation!(id, signal),
+          whenReady: (operation) => this.whenReady(run, operation),
+          present: (element, instruction, index) => {
+            this.demoTarget = element;
+            this.progress.set(String(index));
+            this.narration.set(instruction);
+            element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            this.position();
+          },
+          say: (text) => this.say(run, text, true),
+          refresh: () => run.observation?.refresh(),
+        }, manualPath);
+        await this.say(run, plan.explanation, true);
+        if (blocked && this.active(run))
+          this.voiceNotice.set(`Please complete “${blocked}” yourself, then repeat the request to continue.`);
+      } else if (discoverDemo) {
         const steps = await runAutomaticDemo({ document: this.document, signal: run.controller.signal,
           authorized: authorizedDemo, provider: demoProvider, approvedFeatures: approvedFeatures(latest, host),
           whenReady: (operation) => this.whenReady(run, operation),
@@ -720,12 +811,17 @@ export class AutoNavigatorComponent implements OnDestroy {
             this.focus.set(null);
           },
           say: (instruction) => this.say(run, instruction, true),
+          confirm: (message) => this.whenReady(run, () => this.askConfirmation(run, message)),
+          stop: () => this.stop(),
         }, plan.feature, request);
         if (!steps) {
           this.voiceNotice.set('Navigator could not verify a demo action on this screen.');
           await this.say(run, 'Which screen or action would you like to see?', true);
         }
       } else if (workflow) {
+        run.coverage = { featureId: plan.feature.id, workflowId: workflow.id,
+          verifiedStepIds: [], remainingStepIds: workflow.steps.map(({ id }) => id), status: 'in-progress' };
+        this.coverageChanged.emit(run.coverage);
         await runWalkthrough(
           {
             id: run.id,
@@ -735,12 +831,15 @@ export class AutoNavigatorComponent implements OnDestroy {
             host,
             brain,
             document: this.document,
-            knowledge: () => this.knowledge(run),
+            knowledge: async () => {
+              await this.assertActive(run);
+              return prepared && this.preparation?.ready() === preparedIndex ? latest : this.knowledge(run);
+            },
             whenReady: (operation) => this.whenReady(run, operation),
             control: (location) => this.control(location),
             presentStep: (step, index, total, auto) => {
               this.previousStep = step.id;
-              this.setTarget(step);
+              this.setTarget(step, auto);
               this.progress.set(index + ' / ' + total);
               this.narration.set(step.instruction);
               this.controlled.set(auto);
@@ -752,17 +851,26 @@ export class AutoNavigatorComponent implements OnDestroy {
             confirm: (message) => this.whenReady(run, () => this.askConfirmation(run, message)),
             stop: () => this.stop(),
             canAcceptInput: () => this.active(run) && !this.paused(),
-            say: (text, showText) => this.say(run, text, showText),
+            say: (text, showText, onAudioStart) => this.say(run, text, showText, onAudioStart),
             setPhase: (phase) => this.phase.set(phase),
             reportObservationFailure: () =>
               this.voiceNotice.set('The host assistant could not explain the latest result.'),
+            refresh: () => run.observation?.refresh(),
+            prefetch: config.prefetchNarration ? (text) => this.sessionNarration.prefetch(text, run.controller.signal) : undefined,
+            verified: (id) => {
+              const coverage = run.coverage!;
+              run.coverage = { ...coverage, verifiedStepIds: [...coverage.verifiedStepIds, id],
+                remainingStepIds: coverage.remainingStepIds.filter((stepId) => stepId !== id) };
+              if (this.active(run)) this.coverageChanged.emit(run.coverage);
+            },
           },
           plan.feature,
           workflow,
         );
+        if (this.active(run) && !run.coverage.remainingStepIds.length) this.finishCoverage(run, 'verified');
       }
       if (!this.active(run)) return;
-      if (lines) await this.say(run, lines.outro, true);
+      if (lines && !manualPath?.length) await this.say(run, lines.outro, true);
       if (!this.active(run)) return;
       if (lines) this.presentationRecap.set(plan.explanation);
       const options = relatedTopics(latest, host, plan.feature);
@@ -774,12 +882,17 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
       if (topics.length > 1) {
         this.clearSession();
-        await this.startRequest(mode, undefined, topics.slice(1), replayTopics);
+        await this.startRequest(mode, undefined, topics.slice(1), replayTopics, moduleUnavailable);
         return;
       }
-      if (!selection) {
-        this.lastRun = { request, mode, topics: replayTopics };
+      if (moduleUnavailable?.length) {
+        this.voiceNotice.set(`No verified demo is available for ${moduleUnavailable.join(', ')}.`);
+      }
+      if (!selection || workflow?.steps.every(({ risk }) => risk === 'read')) {
+        this.lastRun = { request, mode, topics: replayTopics, selection, moduleUnavailable };
         this.canReplay.set(true);
+      }
+      if (!selection) {
         if (options.topics.length) this.topicChoices.set(options);
         const recommended = decision.workflowId ||
           (decision.intent === 'recommendation' ? plan.feature.presentation?.demoWorkflowId ||
@@ -797,9 +910,15 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
       this.stop();
       if (!this.voiceCall()) this.feedback.set(true);
-    } catch {
-      if (this.active(run))
-        this.fail('The host could not verify this walkthrough. No further actions were taken.');
+    } catch (error) {
+      if (this.active(run)) {
+        this.finishCoverage(run, 'blocked');
+        const knowledgeMessage = knowledgeErrorMessage(error);
+        this.fail(
+          knowledgeMessage || 'The host could not verify this walkthrough. No further actions were taken.',
+          !knowledgeMessage,
+        );
+      }
     }
   }
 
@@ -896,15 +1015,15 @@ export class AutoNavigatorComponent implements OnDestroy {
     if (available(await this.knowledge(run)) && this.control(location)) this.setTarget(location);
   }
 
-  private setTarget(location: NavigatorLocation | undefined): void {
+  private setTarget(location: NavigatorLocation | undefined, requireControl = true): void {
     this.target = location;
     if (!location) {
       this.focus.set(null);
       return;
     }
     const control = this.control(location);
-    if (!control) throw new Error('The approved control is unavailable.');
-    control.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (!control && requireControl) throw new Error('The approved control is unavailable.');
+    control?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     this.position();
   }
 
@@ -982,14 +1101,18 @@ export class AutoNavigatorComponent implements OnDestroy {
     }
   }
 
-  private say(run: Run, text: string, showText = false): Promise<void> {
+  private say(run: Run, text: string, showText = false, onAudioStart?: () => void): Promise<void> {
     return this.sessionNarration.say(text, showText, run.controller.signal, (operation) =>
-      this.whenReady(run, operation),
+      this.whenReady(run, operation), onAudioStart,
     );
   }
 
   speaker(): void {
     if (this.voiceEnabled()) this.sessionNarration.toggleSpeaker();
+  }
+
+  protected setNarrationRate(rate: string): void {
+    this.sessionNarration.setRate(Number(rate));
   }
 
   protected async toggleScreenRecording(): Promise<void> {
@@ -1078,7 +1201,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     if (!last || !this.host?.isAuthenticated()) return;
     this.feedback.set(false);
     this.prompt.set(last.request);
-    void this.startRequest(last.mode, undefined, last.topics);
+    void this.startRequest(last.mode, last.selection, last.topics, last.topics, last.moduleUnavailable);
   }
 
   markHelpful(): void {
@@ -1095,6 +1218,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     const run = this.session();
     this.session.set(null);
     run?.controller.abort();
+    if (run) this.finishCoverage(run, 'stopped');
     this.voiceMonitor = undefined;
     this.resumeAfterQuestion = false;
     this.demoTarget = undefined;
@@ -1102,6 +1226,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.screenGuide = undefined;
     this.microphone.cancel();
     this.sessionNarration.stop();
+    this.sessionNarration.cancelPrefetch();
     this.confirm(false);
     this.resume?.();
     this.resume = undefined;
@@ -1121,6 +1246,12 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
       this.sessionStopped.emit();
     }
+  }
+
+  private finishCoverage(run: Run, status: NavigatorCoverage['status']): void {
+    if (run.coverage?.status !== 'in-progress') return;
+    run.coverage = { ...run.coverage, status };
+    this.coverageChanged.emit(run.coverage);
   }
 
   private fail(message: string, showContext = true): void {
@@ -1163,6 +1294,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     await this.assertActive(run);
     const result = await bounded(run.controller.signal, (signal) => this.loadCatalogue(signal));
     await this.assertActive(run);
+    run.observation?.update(result);
     return result;
   }
 
@@ -1199,6 +1331,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.screenRecording.reset();
     this.clearRequestContext();
     this.lifetime.abort();
+    this.preparation?.reset();
     try {
       this.unsubscribe?.();
     } finally {

@@ -6,6 +6,7 @@ export interface NavigatorProjectBridgeOptions {
   endpoint?: string;
   isAuthenticated(): boolean;
   onAccessChanged?: NavigatorHostBridge['onAccessChanged'];
+  onKnowledgeChanged?: NavigatorHostBridge['onKnowledgeChanged'];
   headers?(): HeadersInit;
   /** An authenticated transport override for hosts such as bearer-token applications. */
   loadKnowledge?(signal: AbortSignal): Promise<unknown>;
@@ -16,7 +17,7 @@ export interface NavigatorDiscoveredOptions extends NavigatorProjectBridgeOption
 
 /** Shared defaults for discovered features, sandbox tutorials and the voice interface. */
 export function createDiscoveredNavigator(options: NavigatorDiscoveredOptions): NavigatorConfig {
-  const { endpoint, isAuthenticated, onAccessChanged, headers, loadKnowledge, ...config } = options;
+  const { endpoint, isAuthenticated, onAccessChanged, onKnowledgeChanged, headers, loadKnowledge, ...config } = options;
   const path = navigatorApiPath(endpoint);
   const voiceInput = config.voiceInput ?? true;
   return {
@@ -24,7 +25,7 @@ export function createDiscoveredNavigator(options: NavigatorDiscoveredOptions): 
     voiceInput,
     voiceCall: config.voiceCall ?? voiceInput,
     apiEndpoint: path,
-    hostBridge: createNavigatorProjectBridge({ endpoint: path, isAuthenticated, onAccessChanged, headers, loadKnowledge }),
+    hostBridge: createNavigatorProjectBridge({ endpoint: path, isAuthenticated, onAccessChanged, onKnowledgeChanged, headers, loadKnowledge }),
     providers: createNavigatorHttpProviders({ endpoint: path, headers, voiceInput, automaticDemo: !!config.automaticDemo }),
   };
 }
@@ -55,6 +56,7 @@ export function createNavigatorProjectBridge(
     readContext: () => ({}),
     getControl: () => null,
     onAccessChanged: options.onAccessChanged,
+    onKnowledgeChanged: options.onKnowledgeChanged,
   };
 }
 
@@ -67,7 +69,15 @@ async function getKnowledge(path: string, signal: AbortSignal, headers?: Headers
     ...(headers ? { headers } : {}),
     signal,
   });
-  if (!response.ok) throw new Error('Navigator project knowledge is unavailable.');
+  const html = /^text\/html\b/i.test(response.headers.get('Content-Type') ?? '');
+  if (!response.ok || html) {
+    const error = new Error('Navigator project knowledge is unavailable.');
+    if (response.status === 401) throw Object.assign(error, { code: 'NAVIGATOR_KNOWLEDGE_SIGN_IN' });
+    if (response.status === 403) throw Object.assign(error, { code: 'NAVIGATOR_KNOWLEDGE_FORBIDDEN' });
+    if (response.status === 404 || (response.ok && html))
+      throw Object.assign(error, { code: 'NAVIGATOR_KNOWLEDGE_ROUTE_MISSING' });
+    throw error;
+  }
   return response.json();
 }
 
@@ -155,5 +165,6 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
   }
   return { version, modules, screens: [], controls: [], features: [...features.values()],
     ...(knowledge?.['automaticDemo'] === true ? { automaticDemo: true } : {}),
+    ...(knowledge?.['manualKnowledge'] === true ? { manualKnowledge: true } : {}),
   };
 }

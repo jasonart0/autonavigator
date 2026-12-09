@@ -412,6 +412,13 @@
             </svg>
           </button>
         }
+        <select #narrationSpeed class="anv-speed" aria-label="Narration speed"
+          [value]="narrationRate()" (change)="setNarrationRate(narrationSpeed.value)">
+          <option value="0.75">0.75×</option>
+          <option value="1">1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
         @if (pauseEnabled() || paused()) {
           <button
             class="anv-toolbar-icon"
@@ -514,6 +521,16 @@
     }
     @if (voiceNotice()) {
       <p class="anv-notice">{{ voiceNotice() }}</p>
+    }
+    @if (manualSources().length) {
+      <details>
+        <summary>Manual sections consulted</summary>
+        <ul>
+          @for (source of manualSources(); track source) { <li>{{ source }}</li> }
+        </ul>
+      </details>
+    } @else if (manualExpected()) {
+      <p>No matching manual section was used for this answer.</p>
     }
     @if (topicChoices(); as choices) {
       <p>{{ choices.module ? 'Explore all features or choose one.' : 'Explore a related feature.' }}</p>

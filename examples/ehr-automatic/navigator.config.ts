@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { createEhrNavigator, provideAutoNavigator } from 'auto-navigator';
 import { AuthService } from '../authentication/auth-service';
 import { LOOKUP_LIST } from '../providers/lookupList.module';
+import catalogue from './catalogue.json';
 
 export const navigatorProvider = provideAutoNavigator(() => {
   const auth = inject(AuthService);
@@ -12,6 +13,7 @@ export const navigatorProvider = provideAutoNavigator(() => {
     !state.appStatus.isSessionExpired && !state.appStatus.isMaintenanceMode;
 
   return createEhrNavigator({
+    catalogue,
     document: inject(DOCUMENT),
     applicationName: 'Maximus EHR',
     navigatorName: 'EHR Navigator',

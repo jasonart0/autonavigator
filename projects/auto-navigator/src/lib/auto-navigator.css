@@ -635,6 +635,15 @@ textarea:focus {
   flex: none;
   padding-inline-start: 9px;
 }
+
+.anv-speed {
+  border: 1px solid #d8e0eb;
+  border-radius: 0.5rem;
+  padding: 0.3rem;
+  background: #fff;
+  color: #233b58;
+  font: inherit;
+}
 .anv-toolbar-controls::before {
   position: absolute;
   inset: 5px auto 5px 0;

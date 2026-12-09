@@ -1,4 +1,5 @@
 import { createNavigatorProjectDiscovery } from './project-discovery.mjs';
+import { createManualKnowledge, manualFeature, wantsManualOverview } from './manual-knowledge.mjs';
 
 const maxJsonBytes = 64 * 1024;
 const maxAudioBodyBytes = 4 * 1024 * 1024 + 16 * 1024;
@@ -8,6 +9,7 @@ const providerCodes = new Set([
   'NAVIGATOR_OPENAI_KEY_INVALID',
   'NAVIGATOR_BUDGET_EXCEEDED',
   'NAVIGATOR_RATE_LIMIT',
+  'NAVIGATOR_MANUAL_UNAVAILABLE',
 ]);
 const privateQuestion =
   /\bsk-(?:proj-|svcacct-|admin-)?[\w-]{16,}|\bBearer\s+\S+|\b(?:password|secret|api[-_ ]key|token|mrn|patient name|date of birth)\s*[:=]|\b\d{3}-\d{2}-\d{4}\b|[\w.+-]+@[\w.-]+\.\w+/i;
@@ -47,6 +49,18 @@ const ignoredWords = new Set([
   'me', 'of', 'show', 'the', 'to', 'use', 'what', 'where', 'with', 'work', 'works',
 ]);
 const stem = (word) => word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
+const moduleKey = (name) => words(name).join(' ');
+
+function helpModule(input, knowledge) {
+  const hint = input.context?.moduleName;
+  const matches = typeof hint === 'string' && hint.length <= 120
+    ? knowledge.modules.filter(({ name }) => moduleKey(name) === moduleKey(hint)) : [];
+  if (matches.length === 1) return matches[0];
+  const previous = input.previousFeatureId;
+  const related = typeof previous === 'string'
+    ? knowledge.modules.filter(({ featureIds }) => featureIds.includes(previous)) : [];
+  return related.length === 1 ? related[0] : undefined;
+}
 
 const demoInstruction = {
   click: (label) => `Click ${label}.`,
@@ -72,7 +86,7 @@ function mayNarrateDemo(text, knowledge) {
     knowledge.features.some(({ name }) => Object.values(demoInstruction).some((render) => render(name) === text));
 }
 
-function toProviderFeatures(knowledge, question, hintedId) {
+function toProviderFeatures(knowledge, question, hintedId, activeModule) {
   const query = words(question);
   const phrase = ` ${query.join(' ')} `;
   const terms = new Set(query.filter((term) => !ignoredWords.has(term)).map(stem));
@@ -95,6 +109,7 @@ function toProviderFeatures(knowledge, question, hintedId) {
           .flatMap(words).map(stem),
       );
       let score = title.length && phrase.includes(` ${title.join(' ')} `) ? 100 : 0;
+      if (activeModule?.featureIds.includes(feature.id)) score += 1;
       for (const term of terms) {
         if (titleTerms.has(term)) score += 10;
         else if (aliases.has(term)) score += 2;
@@ -128,8 +143,15 @@ export function createProjectAssistant(options, openAI) {
   if (!applicationName || applicationName.length > 120)
     throw new Error('Project discovery requires a short application name.');
   const discovery = createNavigatorProjectDiscovery({ projectRoot: options.projectRoot });
+  const manual = options.knowledge && createManualKnowledge(options.knowledge);
 
   return {
+    async prepare(signal) {
+      const started = performance.now();
+      const result = await manual?.prepare(signal);
+      return { manualSections: result?.sections ?? 0, manualRevision: result?.revision,
+        elapsedMs: performance.now() - started };
+    },
     async handle(request) {
       const path = new URL(request.url).pathname;
       if (!path.startsWith(endpoint + '/')) return reply({ code: 'NAVIGATOR_NOT_FOUND' }, 404);
@@ -154,9 +176,12 @@ export function createProjectAssistant(options, openAI) {
         const load = () =>
           discovery.loadKnowledge((feature, cancel) => allowFeature(feature, caller, cancel), signal);
         if (route === 'knowledge') {
-          const knowledge = await load();
+          const [knowledge] = await Promise.all([load(), manual?.prepare(signal).catch(() => undefined)]);
           const automaticDemo = await options.allowDemo?.(caller, request) === true;
-          return reply(automaticDemo ? { ...knowledge, automaticDemo } : knowledge);
+          return reply({ ...knowledge,
+            ...(automaticDemo ? { automaticDemo } : {}),
+            ...(manual ? { manualKnowledge: true, features: [...knowledge.features, manualFeature] } : {}),
+          });
         }
 
         const contentType = request.headers.get('content-type') ?? '';
@@ -208,13 +233,28 @@ export function createProjectAssistant(options, openAI) {
         if (typeof input?.request !== 'string' || !input.request.trim() || input.request.length > 500 ||
             input.selectedWorkflow != null)
           return reply({ code: 'NAVIGATOR_BAD_REQUEST' }, 400);
-        const approved = await sanitizeQuestion(input.request, caller, signal);
-        if (route === 'explain' && approved === undefined && !privateQuestion.test(input.request))
-          return reply({ intent: 'unsupported', explanation: 'I could not find that feature.' });
+        if (privateQuestion.test(input.request)) return reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
+        const knowledge = await load();
+        const activeModule = route === 'explain' ? helpModule(input, knowledge) : undefined;
+        const manualOverview = route === 'explain' && wantsManualOverview(input.request);
+        let approved = await sanitizeQuestion(input.request, caller, signal, undefined, { knowledge, module: activeModule });
+        let manualSections;
+        if (route === 'explain' && manual && (typeof approved === 'string' || approved === undefined)) {
+          try { manualSections = await manual(`${input.request} ${approved ?? ''}`, signal, manualOverview); }
+          catch {
+            signal.throwIfAborted();
+            return reply({ code: 'NAVIGATOR_MANUAL_UNAVAILABLE' }, 503);
+          }
+        }
+        const manualOnly = route === 'explain' && approved === undefined && !!manualSections?.length;
+        if (manualOnly) approved = `Explain the documented topic: ${manualSections[0].heading}.`;
+        if (route === 'explain' && approved === undefined)
+          return reply(manualOverview && manual
+            ? { intent: 'clarification', explanation: 'Which module should I cover, including its inner tabs and options?' }
+            : { intent: 'unsupported', explanation: 'I could not find that feature.' });
         if (typeof approved !== 'string' || !approved.trim() || approved.length > 500 ||
             privateQuestion.test(approved))
           return reply({ code: 'NAVIGATOR_PRIVATE_QUESTION' }, 400);
-        const knowledge = await load();
         if (route === 'demo') {
           if ((await options.allowDemo(caller, request)) !== true)
             return reply({ code: 'NAVIGATOR_FORBIDDEN' }, 403);
@@ -232,21 +272,32 @@ export function createProjectAssistant(options, openAI) {
           return reply(control ? { controlId, instruction: demoInstruction[control.action](control.label) }
             : { controlId: null });
         }
-        if (!knowledge.features.length) {
+        if (!knowledge.features.length && !manualSections?.length) {
           return reply({ intent: 'unsupported', explanation: 'No project features are available to explain for this account.' });
         }
         const hint = Array.isArray(input.features) && input.features.length === 1
           ? input.features[0]?.id : undefined;
+        const manualOption = { ...manualFeature, moduleNames: [], workflows: [], hasLocation: false };
+        const features = manualOnly ? [manualOption] : toProviderFeatures(knowledge, approved, hint, activeModule);
+        if (!manualOnly && manualSections?.length) features.push(manualOption);
         const decision = await openAI().explain({
           request: approved.trim(),
           applicationName,
           applicationDescription: 'Help users learn how to use the app. Base your answers on the supplied product information.',
           catalogueVersion: knowledge.version,
           mode: 'guide',
-          context: {},
-          features: toProviderFeatures(knowledge, approved, hint),
+          context: activeModule ? { moduleName: activeModule.name } : {},
+          manualSections: manualSections?.map(({ heading, text }) => ({ heading, text })),
+          manualOverview: manualOverview && !!manualSections?.length,
+          features,
         }, signal);
-        return reply(decision);
+        return reply(manualSections?.length && decision.explanation &&
+          (decision.intent === 'explanation' || decision.intent === 'recommendation') ? {
+          ...decision, manualGrounded: true, manualTopic: manualSections[0].heading,
+          manualSources: manualSections.map(({ heading }) => heading),
+          manualPath: manualSections[0].path ?? [],
+          ...(decision.featureId === manualFeature.id && decision.intent === 'explanation' ? { intent: 'recommendation' } : {}),
+        } : decision);
       } catch (error) {
         if (error === tooLarge) return reply({ code: 'NAVIGATOR_REQUEST_TOO_LARGE' }, 413);
         if (signal.aborted) return reply({ code: 'NAVIGATOR_REQUEST_CANCELLED' }, 400);

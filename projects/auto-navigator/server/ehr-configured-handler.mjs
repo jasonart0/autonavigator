@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createConfiguredNarration } from './configured-narration.mjs';
+import { manualFeature } from './manual-knowledge.mjs';
 
-const title = 'Maximus EHR';
 const voiceCallGreeting = 'Hi! Which feature would you like me to show you?';
 const voiceCallReplies = new Set([
   voiceCallGreeting,
@@ -32,8 +32,10 @@ function subjectFromIntrospection(session, token) {
 
 export function createEhrNavigatorHandler({
   apiBase, projectRoot, envFile, createNavigatorProjectAssistant,
-  createNavigatorProjectDiscovery, catalogue, allowSandboxDemo = false, upstream = fetch,
+  createNavigatorProjectDiscovery, catalogue, knowledge, providerFactory, applicationName = 'EHR',
+  allowSandboxDemo = false, upstream = fetch,
 }) {
+  const title = applicationName;
   const discovery = createNavigatorProjectDiscovery({ projectRoot });
   const identify = new WeakMap();
   const narration = new Map();
@@ -44,6 +46,8 @@ export function createEhrNavigatorHandler({
     projectRoot,
     applicationName: title,
     openAI: { envFile },
+    providerFactory,
+    knowledge,
     async authenticate(request, signal) {
       const authorization = request.headers.get('authorization') ?? '';
       const token = /^Bearer ([^\s]+)$/i.exec(authorization)?.[1];
@@ -79,7 +83,7 @@ export function createEhrNavigatorHandler({
     },
     allowFeature: mayExplain,
     allowDemo: allowSandboxDemo ? () => true : undefined,
-    async sanitizeQuestion(question, caller, signal, kind) {
+    async sanitizeQuestion(question, caller, signal, kind, context) {
       if (kind === 'transcribe') {
         const phrase = normalize(question);
         if (/^(?:hi|hello|hey|good morning|good afternoon|good evening)$/.test(phrase)) return 'hello';
@@ -88,8 +92,20 @@ export function createEhrNavigatorHandler({
       const entry = configured.findQuestion(question);
       if (entry && !entry.preview) return `Explain ${entry.name}.`;
       const words = ' ' + normalize(question) + ' ';
-      const entries = (await load(caller, signal)).features;
-      const feature = [...entries].sort((a, b) => b.name.length - a.name.length)
+      const knowledge = context?.knowledge ?? await load(caller, signal);
+      const modules = knowledge.modules.filter(({ name }) => words.includes(' ' + normalize(name) + ' '));
+      const explicitModule = modules.length === 1 ? modules[0] : undefined;
+      const subject = explicitModule ? words.replace(` ${normalize(explicitModule.name)} `, ' ') : words;
+      const generic = subject.match(/\b(new|add|create|edit|save|delete|open|search|print|close)\b/)?.[1];
+      const otherWords = normalize(subject).split(' ').filter((word) => word !== generic &&
+        !/^(show|me|the|a|an|find|where|is|how|to|do|i|does|this|it|click|button|in|on|for|please|explain|work)$/.test(word));
+      const module = explicitModule ?? context?.module;
+      if (generic && !otherWords.length && module) {
+        const label = knowledge.features.find(({ id, name }) => module.featureIds.includes(id) && normalize(name) === generic);
+        if (label) return `Explain ${label.name} in ${module.name}.`;
+        if (explicitModule) return `Explain ${explicitModule.name}.`;
+      }
+      const feature = [...knowledge.features].sort((a, b) => b.name.length - a.name.length)
         .find(({ name }) => words.includes(' ' + normalize(name) + ' '));
       if (!feature) return undefined;
       // Forward an approved label and an intent, never the original clinical free text.
@@ -102,8 +118,13 @@ export function createEhrNavigatorHandler({
       const configuredLine = configured.approve(text, (permission) => caller.rights.has(permission));
       if (configuredLine !== undefined) return configuredLine;
       const approved = narration.get(caller.key);
-      return !!approved && approved.expires > Date.now() && approved.texts.has(text) &&
-        (await load(caller, signal)).features.some(({ id }) => id === approved.id);
+      const separator = text.indexOf('\n\n');
+      const manualOpening = approved?.manualText && separator > 0 &&
+        text.slice(separator + 2) === approved.manualText &&
+        configured.approve(text.slice(0, separator), (permission) => caller.rights.has(permission)) === true;
+      return !!approved && approved.expires > Date.now() && (approved.texts.has(text) || manualOpening) &&
+        ((knowledge && approved.id === manualFeature.id) ||
+          (await load(caller, signal)).features.some(({ id }) => id === approved.id));
     },
     // This runner is for authenticated localhost testing with synthetic product questions.
     allowTranscription: () => true,
@@ -115,17 +136,22 @@ export function createEhrNavigatorHandler({
     if (caller && response.ok && new URL(request.url).pathname.endsWith('/explain')) {
       const decision = await response.clone().json();
       const { features } = await load(caller, request.signal);
-      const feature = features.find(({ id }) => id === decision.featureId);
+      const feature = features.find(({ id }) => id === decision.featureId) ??
+        (decision.manualGrounded && decision.featureId === manualFeature.id ? manualFeature : undefined);
       if (feature) {
         const explanation = decision.explanation?.trim() || feature.description;
         const closing = decision.closing?.trim();
         const texts = new Set([explanation, feature.description]);
+        if (decision.manualGrounded && Array.isArray(decision.manualPath)) {
+          for (const label of decision.manualPath) texts.add(`Next, go to ${label.replace(/\.$/, '')}.`);
+        }
         if (closing) texts.add(closing);
         texts.add(`Here is how ${feature.name} works in ${title}.\n\n${explanation}`);
         texts.add(`Here is how ${feature.name} works in ${title}.\n\n${feature.description}`);
         texts.add(`That is how ${feature.name} fits into your work in ${title}.`);
         if (narration.size >= 100) narration.delete(narration.keys().next().value);
-        narration.set(caller.key, { id: feature.id, texts, expires: Date.now() + 120000 });
+        narration.set(caller.key, { id: feature.id, texts, expires: Date.now() + 120000,
+          manualText: decision.manualGrounded ? explanation : undefined });
       }
     }
     return response;

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createNavigatorProjectAssistant } from './index.mjs';
+import { createManualKnowledge } from './manual-knowledge.mjs';
 
 async function project(context) {
   const root = await mkdtemp(join(tmpdir(), 'navigator-assistant-test-'));
@@ -34,10 +35,78 @@ function makeRequest(route, body, role = 'employee') {
   });
 }
 
+test('ranks approved manual headings, refreshes after edits, and excludes fenced code', async (context) => {
+  const root = await project(context);
+  const source = join(root, 'manual.md');
+  await writeFile(source, '# Manual\n## Scheduling\nChoose the calendar.\n```\nSENSITIVE_FIXTURE\n```\n## Billing\nReview invoices.');
+  const search = createManualKnowledge({ source });
+  const signal = new AbortController().signal;
+  const initial = await search.prepare(signal);
+  assert.equal(initial.sections, 2);
+  assert.equal((await search.prepare(signal)).revision, initial.revision);
+  assert.deepEqual(await search('Explain scheduling', signal), [
+    { heading: 'Scheduling', text: 'Choose the calendar.' },
+  ]);
+  await writeFile(source, '## Scheduling\nOpen the appointment calendar.');
+  assert.notEqual((await search.prepare(signal)).revision, initial.revision);
+  assert.deepEqual(await search('Explain scheduling', signal), [
+    { heading: 'Scheduling', text: 'Open the appointment calendar.' },
+  ]);
+});
+
+test('finds the documented path to an inner feature and retrieves a complete module group for an overview', async (context) => {
+  const source = join(await project(context), 'manual.md');
+  await writeFile(source, `## Encounter
+Encounter overview.
+### Examination
+**Navigation:** Left Menu > Encounters > Open the encounter
+1. Vitals - the visit measurements.
+2. Physical Exam - the visit findings.
+### History
+The history screen.
+### Notes
+Visit notes.
+### Orders
+Available orders.
+## Billing
+Billing can reference an encounter.
+## Creating a New Patient Record
+**Navigation:** Patients > Create Patient
+Open the new record form.
+## Patient Referral
+Complete the referral form.`);
+  const search = createManualKnowledge({ source });
+  const signal = new AbortController().signal;
+  assert.deepEqual((await search('Show me Vitals', signal))[0].path,
+    ['Left Menu', 'Encounters', 'Open the encounter', 'Vitals']);
+  assert.deepEqual((await search('Explain all inner Encounter tabs', signal)).map(({ heading }) => heading).sort(),
+    ['Encounter', 'Examination', 'History', 'Notes', 'Orders']);
+  assert.deepEqual(await search('Show me all S.O.A.P. sections', signal), []);
+  assert.deepEqual(await search('Explain Patient Forms', signal), []);
+  assert.deepEqual((await search('add patien', signal))[0].path, ['Patients', 'Create Patient']);
+});
+
+test('returns a manual-specific error when the configured source is missing', async (context) => {
+  const root = await project(context);
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: root,
+    knowledge: { source: join(root, 'missing.md') },
+    authenticate: () => 'employee', allowFeature: () => true,
+    sanitizeQuestion: (question) => question,
+  });
+  const response = await assistant.handle(makeRequest('explain', { request: 'Explain scheduling' }));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { code: 'NAVIGATOR_MANUAL_UNAVAILABLE' });
+});
+
 test('builds fresh authorized knowledge and sends only scoped product evidence to OpenAI', async (context) => {
+  const root = await project(context);
+  const source = join(root, 'nav.md');
+  await writeFile(source, '## Scheduling\nChoose the date in the calendar.\n## Internal billing\nDo not include this section.');
   const assistant = createNavigatorProjectAssistant({
     applicationName: 'Test project',
-    projectRoot: await project(context),
+    projectRoot: root,
+    knowledge: { source },
     authenticate: (request) => request.headers.get('authorization'),
     allowFeature: (feature, role) => feature.name === 'Scheduling' || role === 'Bearer fake-admin',
     sanitizeQuestion: (question) => question.trim(),
@@ -48,7 +117,8 @@ test('builds fresh authorized knowledge and sends only scoped product evidence t
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   const knowledge = await response.json();
-  assert.deepEqual(knowledge.features.map(({ name }) => name), ['Scheduling']);
+  assert.deepEqual(knowledge.features.map(({ name }) => name), ['Scheduling', 'User Manual']);
+  assert.equal(knowledge.manualKnowledge, true);
   assert.equal((await (await assistant.handle(makeRequest('knowledge', null, 'admin'))).json())
     .features.some(({ name }) => name === 'Billing'), true);
 
@@ -59,9 +129,10 @@ test('builds fresh authorized knowledge and sends only scoped product evidence t
     const evidence = JSON.parse(body.input);
     assert.equal(body.store, false);
     assert.equal(evidence.request, 'What is scheduling?');
-    assert.deepEqual(evidence.features.map(({ name }) => name), ['Scheduling']);
+    assert.deepEqual(evidence.features.map(({ name }) => name), ['Scheduling', 'User Manual']);
     assert.equal(evidence.features[0].hasLocation, false);
     assert.deepEqual(evidence.features[0].workflows, []);
+    assert.deepEqual(evidence.manualSections, [{ heading: 'Scheduling', text: 'Choose the date in the calendar.' }]);
     assert.doesNotMatch(body.input, /PRIVATE_SOURCE_SENTINEL|client-supplied|billing/i);
     return Response.json({
       status: 'completed',
@@ -76,10 +147,13 @@ test('builds fresh authorized knowledge and sends only scoped product evidence t
   });
   const explain = await assistant.handle(makeRequest('explain', {
     request: 'What is scheduling?',
+    context: { moduleName: 'client-supplied' },
     features: [{ id: 'client-supplied', name: 'client-supplied', description: 'client-supplied' }],
   }));
   assert.equal(explain.status, 200);
-  assert.equal((await explain.json()).featureId, knowledge.features[0].id);
+  const decision = await explain.json();
+  assert.equal(decision.featureId, knowledge.features[0].id);
+  assert.deepEqual(decision.manualSources, ['Scheduling']);
   assert.equal(fetchMock.mock.calls.length, 1);
 });
 

@@ -59,6 +59,7 @@ export interface NavigatorKnowledge {
   version: string;
   /** The authenticated backend has authorized its isolated demo environment. */
   automaticDemo?: boolean;
+  manualKnowledge?: boolean;
   modules: readonly { id: string; name: string; featureIds: readonly string[] }[];
   screens: readonly { id: string; name: string }[];
   controls: readonly { id: string; screenId: string; label: string; permission?: string }[];
@@ -78,6 +79,8 @@ export interface NavigatorModuleSummary {
 
 /** Identifiers only. The library intersects these with the approved catalogue. */
 export interface NavigatorScreenContext {
+  /** Static module label for disambiguating help. The backend must validate it against its catalogue. */
+  moduleName?: string;
   screenId?: string;
   focusedControlId?: string;
   visibleControlIds?: readonly string[];
@@ -89,6 +92,7 @@ export interface NavigatorBrainRequest {
   applicationName: string;
   applicationDescription?: string;
   catalogueVersion?: string;
+  manualKnowledge?: boolean;
   context: NavigatorScreenContext;
   features: readonly {
     id: string;
@@ -120,6 +124,12 @@ export interface NavigatorBrainDecision {
   intent: NavigatorIntent;
   explanation?: string;
   closing?: string;
+  manualGrounded?: boolean;
+  /** Title of the most relevant host manual section, useful for matching an approved workflow. */
+  manualTopic?: string;
+  manualSources?: readonly string[];
+  /** Approved manual navigation labels; these are reference data, never selectors. */
+  manualPath?: readonly string[];
   /** A module overview with an explicit request to explore all accessible features. */
   exploreAll?: boolean;
   featureId?: string;
@@ -146,6 +156,8 @@ export interface NavigatorBrainProvider {
 
 export interface NavigatorVoiceProvider {
   synthesize(request: { text: string; language?: string }, signal: AbortSignal): Promise<Blob>;
+  /** Optional progressive MP3 response from the authenticated host. */
+  stream?(request: { text: string; language?: string }, signal: AbortSignal): Promise<Response>;
 }
 
 export interface NavigatorTranscriptionProvider {
@@ -187,6 +199,10 @@ export interface NavigatorHostBridge {
   loadKnowledge(signal: AbortSignal): Promise<NavigatorKnowledge>;
   readContext(): NavigatorScreenContext;
   getControl(controlId: string): HTMLElement | null;
+  /** Resolve a live element to a static label and ID from the host's approved control mapping. */
+  describeManualNavigationControl?(element: HTMLElement): { id: string; label: string } | null;
+  /** Execute an approved read-only manual navigation control. Recheck access and the live target in the host. */
+  executeManualNavigation?(controlId: string, signal: AbortSignal): void | Promise<void>;
   navigate?(screenId: string, signal: AbortSignal): Promise<void>;
   execute?(action: NavigatorActionContext, signal: AbortSignal): Promise<void>;
   readCompletionRevision?(completionSignal: string): number;
@@ -217,6 +233,12 @@ export interface NavigatorConfig {
   recordingTarget?: string;
   /** Opt in to local, read-only guidance within the currently authorized app view. */
   screenGuideRoot?: () => HTMLElement | null;
+  /** Host-approved container for main tabs in a read-only manual demo. */
+  manualNavigationRoot?: () => HTMLElement | null;
+  /** Observe registered controls within the current authorized SPA workspace. */
+  observation?: NavigatorObservation;
+  /** Preload knowledge and prepare eligible registered workflows after authentication. */
+  preparation?: NavigatorPreparationOptions;
   /** Allow typed location questions to navigate to registered targets. */
   navigateOnLocation?: boolean;
   /** Maximum duration of one explanation or walkthrough. */
@@ -230,6 +252,8 @@ export interface NavigatorConfig {
   features?: Readonly<Record<string, boolean>>;
   locale?: string;
   preferredLanguage?: string;
+  /** Prepare one upcoming verified line for non-streaming voice providers. */
+  prefetchNarration?: boolean;
   branding?: { primaryColor?: string; darkColor?: string; logoUrl?: string };
   /** Guide is the default. Demo requires explicit host action approval. */
   defaultMode?: NavigatorMode;
@@ -248,4 +272,55 @@ export interface NavigatorConfig {
     transcription?: NavigatorTranscriptionProvider;
     demo?: NavigatorDemoProvider;
   };
+}
+
+export interface NavigatorControlState {
+  id: string;
+  visible: boolean;
+  disabled: boolean;
+  selected: boolean;
+  expanded: boolean;
+  required: boolean;
+  role?: string;
+  inputType?: string;
+}
+
+export interface NavigatorObservation {
+  /** Return a stable host-owned ancestor or the current workspace. */
+  root(): HTMLElement | null;
+  onChange?(screenId: string | undefined, controls: readonly NavigatorControlState[]): void;
+}
+
+export interface NavigatorPreparationOptions {
+  /** Non-secret namespace covering the app, package, manual, registry and access revisions. */
+  revision(): string;
+  /** Optional authenticated, host-owned store for prepared workflow references. */
+  store?: {
+    read(revision: string, signal: AbortSignal): Promise<unknown>;
+    write(revision: string, entries: readonly NavigatorPreparedWorkflow[], signal: AbortSignal): Promise<void>;
+  };
+  onStatus?(status: NavigatorPreparationStatus): void;
+}
+
+export interface NavigatorPreparedWorkflow {
+  featureId: string;
+  workflowId: string;
+}
+
+export interface NavigatorCoverage {
+  featureId: string;
+  workflowId: string;
+  verifiedStepIds: readonly string[];
+  remainingStepIds: readonly string[];
+  status: 'in-progress' | 'verified' | 'blocked' | 'stopped';
+}
+
+export interface NavigatorPreparationStatus {
+  state: 'initializing' | 'indexing' | 'ready' | 'partially-ready' | 'limited';
+  modules: number;
+  features: number;
+  controls: number;
+  prepared: number;
+  cacheHits: number;
+  elapsedMs: number;
 }

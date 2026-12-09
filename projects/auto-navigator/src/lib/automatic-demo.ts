@@ -19,6 +19,8 @@ interface DemoRun {
   highlight(target: HTMLElement, instruction: string, step: number): void;
   clearHighlight(): void;
   say(text: string): Promise<void>;
+  confirm(message: string): Promise<boolean>;
+  stop(): void;
 }
 
 const controlSelector = 'button, a[href], [role="tab"], [role="button"], input, textarea, select';
@@ -164,6 +166,13 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
       run.highlight(element, choice.instruction!, step);
     });
     await run.say(choice.instruction);
+    await run.whenReady(check);
+    // Discovered labels do not carry an approved action risk classification.
+    if (!(await run.confirm(`Allow Navigator to ${action} “${label}” in this sandbox?`))) {
+      signal.throwIfAborted();
+      run.stop();
+      return history.length;
+    }
     const before = await run.whenReady(() => {
       check();
       const verified = current();

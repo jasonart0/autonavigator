@@ -1,5 +1,6 @@
 import type {
   NavigatorActionContext,
+  NavigatorBrainDecision,
   NavigatorConfig,
   NavigatorFeature,
   NavigatorHostBridge,
@@ -66,7 +67,10 @@ export interface NavigatorConfiguredOptions extends Omit<NavigatorConfig, 'hostB
   hasPermission?(permission: string): boolean;
   headers?(): HeadersInit;
   onAccessChanged?: NavigatorHostBridge['onAccessChanged'];
+  onKnowledgeChanged?: NavigatorHostBridge['onKnowledgeChanged'];
   showPreview?(id: string | null): void;
+  readHelpModule?(): string | undefined;
+  manualNavigation?: Pick<NavigatorHostBridge, 'describeManualNavigationControl' | 'executeManualNavigation'>;
   /** Keep source-based help for features outside the three config lists. Defaults to true. */
   discover?: boolean;
   voice?: boolean;
@@ -84,6 +88,37 @@ function command(value: string): string {
     .replace(/^(?:show me (?:how (?:to (?:use )?)?)?|walk me through |give me |explain and demo |(?:just |only )?explain |demonstrate |demo |open |go to |how (?:do i |to )(?:use )?|how does |what is )/, '')
     .trim().replace(/^(?:(?:the|full|complete) |(?:a )?(?:demo|tutorial|walkthrough) (?:of|for) )+/, '')
     .replace(/(?: works?| feature| module| tab| ka demo| demo| tutorial| walkthrough| dikhao| explain karo| from start to finish| start to end| end to end| without (?:a )?demo| please)+$/, '');
+}
+
+function comparableCommand(value: string): string[] {
+  return value.replace(/^(?:add|create|new) (?:an? )?/, 'new ').split(' ');
+}
+
+function manualPathMatches(demo: NavigatorConfiguredDemo, path?: readonly string[]): boolean {
+  const anchors = [demo.workspace?.tab.text, demo.workspace?.tab.contains?.text, demo.steps[0]?.label]
+    .flatMap((label) => label ? [command(label)] : []);
+  return !!path?.some((label) => anchors.some((anchor) => anchor && ` ${command(label)} `.includes(` ${anchor} `)));
+}
+
+function similarCommand(request: string, alias: string): boolean {
+  const left = comparableCommand(request);
+  const right = comparableCommand(alias);
+  if (left.length !== right.length) return false;
+  const changes = left.flatMap((word, index) => word === right[index] ? [] : [[word, right[index]]]);
+  if (changes.length === 0) return left.length > 1;
+  if (changes.length !== 1) return false;
+  const [input, expected] = changes[0];
+  if (expected.length < 5 || Math.abs(input.length - expected.length) > 1) return false;
+  const offset = Array.from({ length: Math.min(input.length, expected.length) }, (_, i) => i)
+    .find((i) => input[i] !== expected[i]) ?? Math.min(input.length, expected.length);
+  if (input.length !== expected.length) {
+    const longer = input.length > expected.length ? input : expected;
+    const shorter = input.length > expected.length ? expected : input;
+    return longer.slice(offset + 1) === shorter.slice(offset);
+  }
+  return input.slice(offset + 1) === expected.slice(offset + 1) ||
+    (input[offset] === expected[offset + 1] && input[offset + 1] === expected[offset] &&
+      input.slice(offset + 2) === expected.slice(offset + 2));
 }
 
 function entriesFor(options: NavigatorConfiguredOptions) {
@@ -169,7 +204,7 @@ function entriesFor(options: NavigatorConfiguredOptions) {
 /** Configure approved explainers, read-only demos and narrated combinations with one host adapter. */
 export function createConfiguredNavigator(options: NavigatorConfiguredOptions): NavigatorConfig {
   const { document, demos, explainers, combos, isAuthenticated, hasPermission, headers,
-    onAccessChanged, showPreview, discover = true, voice = true, ...ui } = options;
+    onAccessChanged, onKnowledgeChanged, showPreview, readHelpModule, manualNavigation, discover = true, voice = true, ...ui } = options;
   const entries = entriesFor(options);
   const endpoint = navigatorApiPath(ui.apiEndpoint);
   const base = createNavigatorProjectBridge({ endpoint, isAuthenticated, onAccessChanged, headers });
@@ -244,6 +279,8 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
   }
   const hostBridge: NavigatorHostBridge = {
     ...base,
+    ...manualNavigation,
+    onKnowledgeChanged,
     hasPermission: (permission) => permitted(permission),
     async loadKnowledge(signal) {
       signal.throwIfAborted();
@@ -323,29 +360,66 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           const selection = input.selectedWorkflow;
           const requested = command(input.request);
           const scoped = new Set(input.features.map(({ id }) => id));
-          let entry = entries.find((candidate) =>
+          const inScope = (candidate: Entry) => scoped.has(candidate.feature.id) || input.features.length !== 1;
+          const exact = entries.filter((candidate) =>
             selection ? candidate.feature.id === selection.featureId :
-              candidate.commands.has(requested) && (!available(candidate) ||
-                scoped.has(candidate.feature.id) || input.features.length !== 1));
+              candidate.commands.has(requested) && (!available(candidate) || inScope(candidate)));
+          let [entry] = exact.length === 1 ? exact : [];
+          let assumed = false;
+          let manualDecision: NavigatorBrainDecision | undefined;
+          const askHost = () => transport.brain.explain({ ...input, context: {
+            ...input.context, moduleName: safeText(readHelpModule?.(), 120),
+          } }, signal);
+          if (!entry && !selection && !exact.length) {
+            const nearby = entries.filter((candidate) => inScope(candidate) && available(candidate) &&
+              [...candidate.commands].some((alias) => similarCommand(requested, alias)));
+            if (nearby.length === 1) {
+              [entry] = nearby;
+              assumed = true;
+            }
+          }
           if (!entry) {
             if (selection || !discover) return { intent: 'unsupported', explanation: 'No matching configured feature is available.' };
-            const decision = await transport.brain.explain(input, signal);
-            if (decision.intent !== 'explanation') return decision;
-            const feature = input.features.find(({ id }) => id === decision.featureId);
-            if (!feature) return decision;
-            const candidates = entries.filter((candidate) => candidate.commands.has(command(feature.name)));
-            if (candidates.length !== 1) return decision;
-            [entry] = candidates;
+            const decision = await askHost();
+            const wantsDemo = input.mode === 'demo' || /\b(?:demo|demonstrate|show me|walk me through|dikhao)\b/i.test(input.request);
+            const topic = decision.manualGrounded && wantsDemo && safeText(decision.manualTopic, 140);
+            if (topic && decision.intent !== 'clarification' && decision.intent !== 'unsupported') {
+              const phrase = ` ${command(topic)} `;
+              const ranked = entries.filter((item) => item.demo && available(item) &&
+                manualPathMatches(item.demo, decision.manualPath)).map((item) => ({ item,
+                score: Math.max(0, ...[...item.commands].filter((alias) => alias && phrase.includes(` ${alias} `))
+                  .map((alias) => alias.length)),
+              })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score);
+              if (ranked[0] && ranked[0].score !== ranked[1]?.score) entry = ranked[0].item;
+            }
+            if (!entry) {
+              if (decision.intent !== 'explanation') return decision;
+              const feature = input.features.find(({ id }) => id === decision.featureId);
+              if (!feature) return decision;
+              const candidates = entries.filter((candidate) => candidate.commands.has(command(feature.name)));
+              if (candidates.length !== 1) return decision;
+              [entry] = candidates;
+            }
+            manualDecision = decision;
           }
           if (!available(entry) || (selection && (!entry.demo || entry.workflowId !== selection.workflowId))) {
             return { intent: 'unsupported', explanation: entry.demo?.deniedMessage ??
               'This feature is unavailable in your current app session.' };
           }
+          if (!selection && discover && input.manualKnowledge && !manualDecision) {
+            manualDecision = await askHost();
+            if (manualDecision.intent === 'clarification') return manualDecision;
+          }
+          const manualText = manualDecision?.manualGrounded ? safeText(manualDecision.explanation) : undefined;
+          const pathConflict = !!(entry.demo && manualDecision?.manualPath?.length &&
+            !manualPathMatches(entry.demo, manualDecision.manualPath));
           return {
-            intent: selection ? 'workflow' : 'explanation',
-            explanation: entry.feature.description,
+            intent: selection ? 'workflow' : assumed || pathConflict ? 'recommendation' : 'explanation',
+            explanation: manualText ?? entry.feature.description,
+            ...(manualText ? { manualGrounded: true, manualSources: manualDecision?.manualSources,
+              manualPath: manualDecision?.manualPath } : {}),
             featureId: entry.feature.id,
-            workflowId: selection ? entry.workflowId : undefined,
+            workflowId: selection || assumed ? entry.workflowId : undefined,
           };
         },
       },

@@ -157,6 +157,12 @@
       "description": "You can use the Scheduler tab to access this workspace.",
       "aliases": [
         "scheduler",
+        "appointment",
+        "appointments",
+        "appt",
+        "appointment ka batao",
+        "view appointments",
+        "manage appointments",
         "appointment calendar",
         "scheduling"
       ],
@@ -1427,17 +1433,21 @@
       "description": "This walkthrough opens a blank appointment for an available time and shows the booking details.",
       "aliases": [
         "new appointment",
+        "new appt",
         "add appointment",
         "add an appointment",
         "create appointment",
         "create an appointment",
         "book appointment",
         "book an appointment",
+        "book appt",
+        "appointment book karo",
         "schedule appointment",
         "schedule an appointment"
       ],
       "result": "The New Appointment walkthrough is complete.",
       "permission": "scheduler_edit",
+      "deniedMessage": "You can view appointment times in Scheduler when the tab is available. Opening the New Appointment form requires appointment-edit permission.",
       "dialog": {
         "selector": "ngb-modal-window appointment-popup",
         "contains": {

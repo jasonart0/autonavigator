@@ -2,6 +2,7 @@ import { createConfiguredNavigator, createEhrNavigator, type NavigatorActionCont
 import { verifiedPresentationDemo } from './policy';
 import { buildRequestContext } from './feature-discovery';
 import { runWalkthrough } from './walkthrough';
+import ehrWorkflows from '../../../../examples/ehr-automatic/catalogue.workflows.json';
 
 const sample: NavigatorConfiguredDemo = {
   id: 'new-record',
@@ -72,6 +73,20 @@ it('distinguishes explanation, demo and combination and exposes only approved wo
   });
 });
 
+it.each(['How do I add a recrod?', 'Create a record'])('offers the verified workflow for a close match: %s', async (request) => {
+  const { providers, deny, open } = setup();
+  const brain = providers!.brain!;
+  const signal = new AbortController().signal;
+  const input = { request, mode: 'guide' as const,
+    applicationName: 'Test App', context: {}, features: [] };
+  await expect(brain.explain(input, signal)).resolves.toMatchObject({
+    intent: 'recommendation', featureId: 'record-combo', workflowId: 'demo-record-combo',
+  });
+  expect(open).not.toHaveBeenCalled();
+  deny();
+  await expect(brain.explain(input, signal)).resolves.toMatchObject({ intent: 'unsupported' });
+});
+
 it('waits for a real destination and rejects forged and newly unauthorized actions', async () => {
   const { hostBridge, root, open, deny } = setup();
   const { signal } = new AbortController();
@@ -129,6 +144,7 @@ it('runs the requested Scheduler module from its unopened tab through the closin
   tab.addEventListener('click', open);
   const { hostBridge: host, providers } = createEhrNavigator({
     document, applicationName: 'Maximus EHR', isAuthenticated: () => true, discover: false,
+    catalogue: { workflows: ehrWorkflows },
   });
   const { signal } = new AbortController();
   const knowledge = () => host.loadKnowledge(signal);
@@ -155,6 +171,97 @@ it('runs the requested Scheduler module from its unopened tab through the closin
   expect(presented).toEqual(['open', 'explain', 'date', 'patient-search', 'appointment-report']);
   expect(panel.querySelector('input')!.value).toBe('');
   expect(say).toHaveBeenLastCalledWith('The Scheduler tutorial is complete.', true);
+});
+
+it('has no built-in EHR paths and reads catalogue inventory without creating actions', async () => {
+  const stop = new AbortController().signal;
+  const defaults = { document, applicationName: 'Maximus EHR', isAuthenticated: () => true, discover: false };
+  const empty = createEhrNavigator(defaults);
+  expect((await empty.hostBridge.loadKnowledge(stop)).features).toEqual([]);
+
+  const config = createEhrNavigator({ ...defaults, catalogue: { features: [
+    { id: 'help-inbox', name: 'Message Inbox', description: 'Review incoming messages.', path: { steps: [
+      { action: 'open', label: 'Internal Messages' }, { action: 'open', label: 'Inbox' },
+      { action: 'open', label: 'Send', recordChange: true },
+    ] } },
+  ] } });
+  const knowledge = await config.hostBridge.loadKnowledge(stop);
+  expect(knowledge.controls).toEqual([]);
+  expect(knowledge.features).toEqual([expect.objectContaining({ id: 'help-inbox', workflows: undefined })]);
+  await expect(config.providers!.brain!.explain({ request: 'Message Inbox', mode: 'guide',
+    applicationName: 'Maximus EHR', context: {}, features: [] }, stop)).resolves.toMatchObject({
+    intent: 'explanation', featureId: 'help-inbox',
+    explanation: 'Review incoming messages. Path: Internal Messages → Inbox.',
+  });
+});
+
+it('uses the authenticated discovery endpoint for requests outside the host catalogue', async () => {
+  const fetchMock = vi.fn(async () => Response.json({ intent: 'explanation', featureId: 'remote-help' }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const config = createEhrNavigator({ document, applicationName: 'Maximus EHR', isAuthenticated: () => true,
+      catalogue: { features: [{ id: 'known', name: 'Known feature', description: 'Learn about a known feature.' }] },
+    });
+    await expect(config.providers!.brain!.explain({ request: 'Remote feature', mode: 'guide',
+      applicationName: 'Maximus EHR', context: {}, features: [] }, new AbortController().signal))
+      .resolves.toMatchObject({ intent: 'explanation', featureId: 'remote-help' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/navigator/explain', expect.objectContaining({
+      credentials: 'same-origin', redirect: 'error',
+    }));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('uses a matched manual topic to select only an available registered demo', async () => {
+  const fetchMock = vi.fn(async () => Response.json({ intent: 'recommendation', featureId: 'navigator-manual-help',
+    manualGrounded: true, manualTopic: 'Creating a New Record', manualPath: ['Open form'],
+    explanation: 'Start from the registration form.' }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    let allowed = true;
+    const config = createEhrNavigator({ document, applicationName: 'Maximus EHR', isAuthenticated: () => true,
+      hasPermission: () => allowed, catalogue: { workflows: { demos: [sample] } },
+    });
+    const ask = (request: string) => config.providers!.brain!.explain({ request, mode: 'guide',
+      applicationName: 'Maximus EHR', manualKnowledge: true, context: {}, features: [] }, new AbortController().signal);
+    await expect(ask('Show me the registration process')).resolves.toMatchObject({
+      intent: 'explanation', featureId: 'new-record', manualGrounded: true,
+      explanation: 'Start from the registration form.',
+    });
+    await expect(ask('Tell me about the registration process')).resolves.toMatchObject({ featureId: 'navigator-manual-help' });
+    allowed = false;
+    await expect(ask('Show me the registration process')).resolves.toMatchObject({ featureId: 'navigator-manual-help' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('routes everyday appointment requests to the host catalogue Scheduler help', async () => {
+  document.body.innerHTML = '<nav-main><div class="main-left-nav"><ul><li>' +
+    '<a role="tab"><span>Scheduler</span></a></li><li>' +
+    '<a role="tab"><span>Reports</span></a></li></ul></div></nav-main>';
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+  let bookingAllowed = true;
+  const { providers } = createEhrNavigator({
+    document, applicationName: 'Maximus EHR', isAuthenticated: () => true, discover: false,
+    catalogue: { workflows: ehrWorkflows },
+    hasPermission: (permission) => permission === 'scheduler_edit' && bookingAllowed,
+  });
+  const signal = new AbortController().signal;
+  const explain = (request: string) => providers!.brain!.explain({
+    request, mode: 'guide', applicationName: 'Maximus EHR', context: {}, features: [],
+  }, signal);
+  for (const request of ['appointment', 'Show me appointments', 'appointment ka batao', 'appt']) {
+    expect(await explain(request)).toMatchObject({ intent: 'explanation', featureId: 'ehr-module-scheduler' });
+  }
+  for (const request of ['book appt', 'appointment book karo', 'Book an appointment']) {
+    expect(await explain(request)).toMatchObject({ intent: 'explanation', featureId: 'ehr-module-new-appointment' });
+  }
+  expect(await explain('view appointment report')).toMatchObject({ featureId: 'ehr-module-appointment-report' });
+  bookingAllowed = false;
+  expect(await explain('book appt')).toMatchObject({ intent: 'unsupported', explanation: expect.stringContaining('permission') });
+  expect(await explain('appointments')).toMatchObject({ featureId: 'ehr-module-scheduler' });
 });
 
 it('never auto-clicks a native submit control even when it is listed in a demo', async () => {

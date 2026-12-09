@@ -16,6 +16,19 @@ export function retryableVoiceInputMessage(error: unknown): string | undefined {
 export const missingBrainMessage =
   'OpenAI API key is missing. Set AUTO_NAVIGATOR_OPENAI_API_KEY in the host backend.';
 
+export function knowledgeErrorMessage(error: unknown): string | undefined {
+  switch (providerErrorCode(error)) {
+    case 'NAVIGATOR_KNOWLEDGE_ROUTE_MISSING':
+      return 'Navigator service is not connected to this app URL. Open the Navigator-enabled app or contact your administrator.';
+    case 'NAVIGATOR_KNOWLEDGE_SIGN_IN':
+      return 'Sign in again on this app URL to use Navigator.';
+    case 'NAVIGATOR_KNOWLEDGE_FORBIDDEN':
+      return 'Your current session does not have access to Navigator. Contact your administrator.';
+    default:
+      return undefined;
+  }
+}
+
 export function brainErrorMessage(error: unknown): string {
   const code = providerErrorCode(error);
   if (code === 'NAVIGATOR_OPENAI_KEY_MISSING') return missingBrainMessage;
@@ -25,5 +38,7 @@ export function brainErrorMessage(error: unknown): string {
     return 'Navigator has reached its AI usage budget. Contact your administrator.';
   if (code === 'NAVIGATOR_RATE_LIMIT')
     return 'Navigator is receiving too many requests. Try again shortly.';
+  if (code === 'NAVIGATOR_MANUAL_UNAVAILABLE')
+    return 'The host manual could not be loaded. Check the backend manual configuration and try again.';
   return 'The host assistant is unavailable. Try again or contact your administrator.';
 }

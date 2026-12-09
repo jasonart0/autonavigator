@@ -7,14 +7,34 @@ import oldPatient from '../ehr-project-discovery/patient-demo.json' with { type:
 import demos from './demos.config.json' with { type: 'json' };
 import explainers from './explainers.config.json' with { type: 'json' };
 import combos from './combos.config.json' with { type: 'json' };
-import packaged from '../../projects/auto-navigator/src/lib/ehr-catalogue.json' with { type: 'json' };
+import packaged from '../ehr-automatic/catalogue.workflows.json' with { type: 'json' };
 
 const catalogue = { demos, explainers, combos };
 const narration = createConfiguredNarration(catalogue, 'Maximus EHR');
 
-test('recognizes full module requests and approves all packaged module tutorial narration', () => {
+test('uses approved module context for shared labels and prefers an explicitly named module', async () => {
+  let sanitize;
+  createEhrNavigatorHandler({
+    apiBase: new URL('https://ehr.example/'), projectRoot: process.cwd(), catalogue,
+    createNavigatorProjectDiscovery,
+    createNavigatorProjectAssistant(options) { sanitize = options.sanitizeQuestion; },
+  });
+  const letters = { name: 'Letters', featureIds: ['new'] };
+  const tasks = { name: 'Tasks', featureIds: ['new'] };
+  const knowledge = { modules: [letters, tasks], features: [{ id: 'new', name: 'New' }] };
+  const signal = new AbortController().signal;
+  const resolve = (question, module) => sanitize(question, {}, signal, undefined, { knowledge, module });
+  assert.equal(await resolve('Where is the New button?', letters), 'Explain New in Letters.');
+  assert.equal(await resolve('New in Tasks', letters), 'Explain New in Tasks.');
+  assert.equal(await resolve('New', undefined), 'Explain New.');
+});
+
+test('recognizes full module requests and approves host catalogue tutorial narration', () => {
   const moduleNarration = createConfiguredNarration(packaged, 'Maximus EHR');
   assert.equal(moduleNarration.findQuestion('Show me the full Scheduler module from start to finish').name, 'Scheduler');
+  assert.equal(moduleNarration.findQuestion('appointment').name, 'Scheduler');
+  assert.equal(moduleNarration.findQuestion('appointment book karo').name, 'New Appointment');
+  assert.equal(moduleNarration.findQuestion('view appointment report').name, 'Appointment Report');
   const overviews = demos.filter(({ steps }) => steps[1]?.id === 'explain');
   assert.equal(overviews.length, 17);
   for (const { id } of overviews) {

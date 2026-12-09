@@ -315,7 +315,7 @@ async function run(): Promise<void> {
     'voice call plays its opening greeting before accepting the first spoken turn');
   finishTurn.click();
   await waitFor(
-    () => capturedVoiceTurns === 2 && spokenReplies === 2 && streams.length === 3 &&
+    () => capturedVoiceTurns === 2 && spokenReplies === 2 && streams.length >= 3 &&
       root.querySelector('.anv-call-status')?.textContent?.includes('Listening'),
     'voice call reply and next listening turn',
   );

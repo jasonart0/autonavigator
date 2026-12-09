@@ -15,6 +15,7 @@ yarn-error.log
 .env
 .env.*
 !.env.example
+/.local/navigator/*.log
 
 # IDEs and editors
 .idea/

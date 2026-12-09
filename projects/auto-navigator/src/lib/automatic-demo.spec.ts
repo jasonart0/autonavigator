@@ -18,7 +18,7 @@ function setupSandbox() {
   return sandbox;
 }
 
-it('discovers and runs a synthetic navigation, form fill, and submit without sending DOM values', async () => {
+it.each([true, false])('runs a synthetic demo without sending DOM values (submit approved: %s)', async (approveSubmit) => {
   const sandbox = setupSandbox();
   sandbox.innerHTML = `<button>Scheduler</button>
     <p>PRIVATE_FORM_VALUE</p><button>Delete</button><button>Delete</button>`;
@@ -41,14 +41,18 @@ it('discovers and runs a synthetic navigation, form fill, and submit without sen
     return { controlId: selected.id, instruction: `Use ${selected.label}.` };
   });
   const spoken = vi.fn(async () => {});
-  const run = await runAutomaticDemo({ document, authorized: () => true,
+  const confirm = vi.fn(async (message: string) => approveSubmit || !message.includes('Submit'));
+  const stop = vi.fn();
+  const options = { document, authorized: () => true,
     signal: new AbortController().signal, approvedFeatures: labels, provider: { next },
     whenReady: async <T>(operation: () => T): Promise<Awaited<T>> => await operation(),
-    highlight: vi.fn(), clearHighlight: vi.fn(), say: spoken,
-  }, labels[0], 'Demo Scheduler');
-  expect(run).toBe(3);
+    highlight: vi.fn(), clearHighlight: vi.fn(), say: spoken, confirm, stop,
+  };
+  expect(await runAutomaticDemo(options, labels[0], 'Demo Scheduler')).toBe(approveSubmit ? 3 : 2);
+  expect(stop).toHaveBeenCalledTimes(approveSubmit ? 0 : 1);
+  expect(sandbox.textContent?.includes('Appointment confirmed')).toBe(approveSubmit);
+  expect(confirm).toHaveBeenCalledTimes(3);
   expect(spoken.mock.calls.flat()).toEqual(['Use Scheduler.', 'Use First Name.', 'Use Submit.']);
-  expect(sandbox.textContent).toBe('Appointment confirmed');
 });
 
 it('rechecks sandbox authorization after narration before clicking the selected control', async () => {
@@ -62,6 +66,7 @@ it('rechecks sandbox authorization after narration before clicking the selected 
     provider: { next: async () => ({ controlId: 'control-0', instruction: 'Click Submit.' }) },
     whenReady: async <T>(operation: () => T): Promise<Awaited<T>> => await operation(),
     highlight: vi.fn(), clearHighlight: vi.fn(), say: async () => { authorized = false; },
+    confirm: async () => true, stop: vi.fn(),
   }, feature('Submit'), 'Demo Submit')).rejects.toThrow('no longer authorized');
   expect(click).not.toHaveBeenCalled();
 });

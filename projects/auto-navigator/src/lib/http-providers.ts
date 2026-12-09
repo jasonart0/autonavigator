@@ -45,7 +45,8 @@ export function createNavigatorHttpProviders(
     const code = providerErrorCode(failure);
     const error = new Error('The host Navigator service is unavailable.');
     if (code === 'NAVIGATOR_OPENAI_KEY_MISSING' || code === 'NAVIGATOR_OPENAI_KEY_INVALID' ||
-        code === 'NAVIGATOR_BUDGET_EXCEEDED' || code === 'NAVIGATOR_RATE_LIMIT')
+        code === 'NAVIGATOR_BUDGET_EXCEEDED' || code === 'NAVIGATOR_RATE_LIMIT' ||
+        code === 'NAVIGATOR_MANUAL_UNAVAILABLE')
       throw Object.assign(error, { code });
     if (route === 'transcribe') {
       if (code === 'NAVIGATOR_NO_SPEECH' || code === 'NAVIGATOR_UNMATCHED_TRANSCRIPT' ||
@@ -68,6 +69,7 @@ export function createNavigatorHttpProviders(
       },
     },
     voice: {
+      stream: (request, signal) => post('speech', request, signal),
       async synthesize(request, signal) {
         return (await post('speech', request, signal)).blob();
       },
@@ -115,7 +117,7 @@ function readDecision(value: unknown): NavigatorBrainDecision {
   ) {
     throw new Error('The host returned an invalid Navigator decision.');
   }
-  for (const field of ['explanation', 'closing', 'featureId', 'workflowId'] as const) {
+  for (const field of ['explanation', 'closing', 'featureId', 'workflowId', 'manualTopic'] as const) {
     if (field in value && typeof (value as Record<string, unknown>)[field] !== 'string')
       throw new Error('The host returned an invalid Navigator decision.');
   }
@@ -127,6 +129,14 @@ function readDecision(value: unknown): NavigatorBrainDecision {
     throw new Error('The host returned an invalid Navigator decision.');
   }
   if ('exploreAll' in value && typeof value.exploreAll !== 'boolean')
+    throw new Error('The host returned an invalid Navigator decision.');
+  if ('manualGrounded' in value && typeof value.manualGrounded !== 'boolean')
+    throw new Error('The host returned an invalid Navigator decision.');
+  if ('manualPath' in value && (!Array.isArray(value.manualPath) || value.manualPath.length > 8 ||
+      value.manualPath.some((label: unknown) => typeof label !== 'string' || label.length > 140)))
+    throw new Error('The host returned an invalid Navigator decision.');
+  if ('manualSources' in value && (!Array.isArray(value.manualSources) || value.manualSources.length > 12 ||
+      value.manualSources.some((label: unknown) => typeof label !== 'string' || label.length > 140)))
     throw new Error('The host returned an invalid Navigator decision.');
   return value as NavigatorBrainDecision;
 }

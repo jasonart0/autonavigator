@@ -35,9 +35,12 @@ interface WalkthroughSession {
   confirm(message: string): Promise<boolean>;
   stop(): void;
   canAcceptInput(): boolean;
-  say(text: string, showText?: boolean): Promise<void>;
+  say(text: string, showText?: boolean, onAudioStart?: () => void): Promise<void>;
   setPhase(phase: 'waiting' | 'thinking'): void;
   reportObservationFailure(): void;
+  refresh?(): void;
+  verified?(stepId: string): void;
+  prefetch?(text: string): void;
 }
 
 export async function runWalkthrough(
@@ -56,7 +59,7 @@ export async function runWalkthrough(
   };
   for (const [index, step] of workflow.steps.entries()) {
     const initial = await verify(step);
-    if (index === 0 && navigate && host.readContext().screenId !== step.screenId) {
+    if (session.mode === 'demo' && index === 0 && navigate && host.readContext().screenId !== step.screenId) {
       await bounded(signal, (cancel) =>
         session.whenReady(() => {
           cancel.throwIfAborted();
@@ -79,7 +82,10 @@ export async function runWalkthrough(
     const revision = () => readCompletionRevision.call(host, step.completionSignal);
     let before: number;
     if (auto) {
-      await session.say(step.instruction, true);
+      const upcoming = workflow.steps[index + 1];
+      const prepare = upcoming?.risk === 'read' && upcoming.allowDemo && upcoming.instruction !== step.instruction
+        ? () => session.prefetch?.(upcoming.instruction) : undefined;
+      await session.say(step.instruction, true, prepare);
       before = revision();
     } else {
       const user = waitForTrustedAction(
@@ -93,7 +99,10 @@ export async function runWalkthrough(
           permitted(host, step.permission),
         signal,
       );
-      [before] = await Promise.all([user, session.say(step.instruction)]);
+      const screen = host.readContext().screenId !== step.screenId &&
+        safeText(initial.screens.find(({ id }) => id === step.screenId)?.name, 120);
+      const instruction = screen ? `Open ${screen} to continue. ${step.instruction}` : step.instruction;
+      [before] = await Promise.all([user, session.say(instruction, !!screen)]);
     }
     const latest = await verify(step);
     if (!Number.isSafeInteger(before) || before < 0 || (auto && !session.control(step)))
@@ -130,6 +139,8 @@ export async function runWalkthrough(
       throw new Error('The host did not confirm the result.');
     }
     await session.whenReady(() => session.clearStep());
+    session.verified?.(step.id);
+    session.refresh?.();
     const brain = session.brain;
     const observe = brain?.observe;
     if (observe) {
