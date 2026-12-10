@@ -66,7 +66,7 @@ an overall passing result.
 - `NavigatorTestLevel` and `NavigatorTestStatus`;
 - `NavigatorConfig.automatedTesting`;
 - `NavigatorKnowledge.automaticTest`;
-- `prepareSyntheticTest`, `verifySyntheticTest`, and `cleanupSyntheticTest`; and
+- `prepareSyntheticTest`, `verifySyntheticTest`, and exact-record `cleanupSyntheticTest`; and
 - component `testReportChanged` output.
 
 ## Focused verification prepared/performed

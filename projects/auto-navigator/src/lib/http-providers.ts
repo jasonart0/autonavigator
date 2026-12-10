@@ -6,6 +6,7 @@ import type {
   NavigatorVoiceProvider,
 } from './contracts';
 import { providerErrorCode } from './provider-errors';
+import { assertNavigatorBrowserHeaders } from './security';
 
 /** Shared by the request providers and project knowledge reader. */
 export function navigatorApiPath(endpoint = '/api/navigator'): string {
@@ -29,6 +30,7 @@ export function createNavigatorHttpProviders(
   async function post(route: string, data: unknown, signal: AbortSignal): Promise<Response> {
     const form = data instanceof FormData;
     const headers = new Headers(options.headers?.());
+    assertNavigatorBrowserHeaders(headers);
     if (form) headers.delete('Content-Type');
     else headers.set('Content-Type', 'application/json');
     const response = await fetch(`${endpoint}/${route}`, {

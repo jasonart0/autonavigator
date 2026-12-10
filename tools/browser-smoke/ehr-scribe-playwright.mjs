@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import { navigateEhrScribeWithPlaywright } from '../../projects/auto-navigator/server/index.mjs';
+import { navigateEhrScribeWithPlaywright } from '../../projects/auto-navigator/server/ehr-scribe-playwright.mjs';
 
 const modulePath = process.env.NAVIGATOR_PLAYWRIGHT_MODULE;
 if (!modulePath) throw new Error('Set NAVIGATOR_PLAYWRIGHT_MODULE to your Playwright index.mjs.');

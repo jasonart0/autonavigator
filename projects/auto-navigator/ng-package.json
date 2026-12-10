@@ -8,13 +8,7 @@
     "server/provider-budget.mjs",
     "server/project-discovery.mjs",
     "server/project-assistant.mjs",
-    "server/configured-narration.mjs",
-    "server/ehr-configured-handler.mjs",
-    "server/ehr-local.mjs",
-    "server/ehr-proxy.json",
-    "server/ehr-scribe-playwright.mjs",
-    "src/lib/ehr-scribe-live.json",
-    "src/lib/ehr-patient-appointment.json"
+    "server/configured-narration.mjs"
   ],
   "lib": {
     "entryFile": "src/public-api.ts"

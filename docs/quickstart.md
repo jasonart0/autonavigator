@@ -110,5 +110,10 @@ Use a read-only preview with synthetic data for the first demo. The discovery ba
 pick up supported Angular metadata after a release when it can read the updated sources.
 Register walkthrough changes alongside the feature release. [Approved workflows](host-integration.md#register-approved-workflows)
 
+For automatic Demo or autonomous Test, also configure a stable `environment` authority with a
+non-secret deployment ID, exact browser origin, and `production | demo | test` kind. Automatic
+Demo/Test are blocked in production; Test retains its synthetic-account gate. Keep provider credentials only on the backend.
+Use `createNavigatorHostAdapter` to compose host security, knowledge, control, and workflow services.
+
 For microphone input, screen recording, and removal instructions, use the
 [Host integration guide](host-integration.md).

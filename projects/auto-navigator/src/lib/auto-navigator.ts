@@ -49,6 +49,7 @@ import { NavigatorAutomatedTestingEngine, inferNavigatorTestLevel,
 import { createNavigatorQaReport, formatNavigatorQaReport, NavigatorQaHistory,
   type NavigatorQaHistorySnapshot, type NavigatorQaReport, type NavigatorQaReportScope } from './qa-reporting';
 import { AUTO_NAVIGATOR_VERSION } from './version';
+import { NavigatorSecurityPolicy, type NavigatorEnvironmentSnapshot } from './security';
 
 interface Run {
   id: string;
@@ -125,6 +126,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly host = this.runtime?.workflows.host ?? this.config?.hostBridge;
+  private readonly security = this.runtime?.security ?? new NavigatorSecurityPolicy(this.config?.environment);
   private readonly preparation = this.host && this.config?.preparation
     ? new NavigatorPreparation(this.host, this.config.preparation,
       (signal) => bounded(signal, (cancel) => this.loadCatalogue(cancel)))
@@ -183,9 +185,10 @@ export class AutoNavigatorComponent implements OnDestroy {
   private frame?: number;
   private sequence = 0;
   private readonly qaHistory = new NavigatorQaHistory(this.config?.automatedTesting?.history);
-  private testContinuation?: { featureId: string; objective: string; workflowIds: readonly string[];
-    reportReference: string };
+  protected readonly testContinuation = signal<{ featureId: string; objective: string;
+    workflowIds: readonly string[]; reportReference: string } | null>(null);
   private pendingTestWorkflowIds?: readonly string[];
+  private continuationMode?: NavigatorActiveMode;
 
   readonly session = signal<Run | null>(null);
   readonly prompt = signal('');
@@ -564,7 +567,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     const retry = retryableVoiceInputMessage(error);
     if (retry) return retry;
     const code = providerErrorCode(error);
-    if (code === 'NAVIGATOR_SIGN_IN') return 'Sign in to EHR again to use voice input.';
+    if (code === 'NAVIGATOR_SIGN_IN') return 'Sign in to the host application again to use voice input.';
     if (code === 'NAVIGATOR_FORBIDDEN') return 'The host does not allow voice input for this session or site.';
     if (code === 'NAVIGATOR_REQUEST_TOO_LARGE') return 'The recording is too large. Try a shorter question.';
     if (code === 'NAVIGATOR_BAD_REQUEST') return 'The server could not read this recording. Try recording again.';
@@ -728,7 +731,8 @@ export class AutoNavigatorComponent implements OnDestroy {
         input.context = relevant;
       }
       const legacyAutomatic = mode === 'guide' && !this.activeAs();
-      const autonomousTest = strategy.mode === 'test' && this.activeAs() === 'test';
+      const autonomousTest = strategy.mode === 'test' &&
+        (this.activeAs() === 'test' || this.continuationMode === 'test');
       const automaticActions = strategy.mode !== 'explainer' && !autonomousTest &&
         (strategy.allowsAutomaticActions || legacyAutomatic);
       const prepared = automaticActions && !selection && !knowledge.manualKnowledge &&
@@ -841,8 +845,21 @@ export class AutoNavigatorComponent implements OnDestroy {
       const automatic = config.automaticDemo;
       const demoProvider = this.providers?.demo;
       const modeForFeature = automatic?.modes?.[plan.feature.id] ?? automatic?.modes?.[plan.feature.name] ?? 'combo';
-      const authorizedDemo = () => !!automatic && host.isAuthenticated() && automatic.isAuthorized() &&
-        this.document.location?.origin === automatic.sandboxOrigin;
+      let demoEnvironment: NavigatorEnvironmentSnapshot | undefined;
+      const authorizedDemo = () => {
+        const origin = this.document.location?.origin || '';
+        if (!automatic || !host.isAuthenticated() || !automatic.isAuthorized() ||
+            origin !== automatic.sandboxOrigin) return false;
+        if (!config.environment) return true;
+        if (!demoEnvironment) {
+          try {
+            demoEnvironment = this.security.capture('demo', origin);
+          } catch {
+            return false;
+          }
+        }
+        return this.security.authorized('demo', origin, demoEnvironment);
+      };
       const discoverDemo = automaticActions && !knowledge.manualKnowledge && !workflow && !selection && featurePresentation?.narration !== false &&
         !!demoProvider && latest.automaticDemo === true && authorizedDemo() &&
         modeForFeature !== 'explain' && decision.intent !== 'location' &&
@@ -882,6 +899,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (autonomousTest) {
         const testing = new NavigatorAutomatedTestingEngine({ host,
           knowledge: async () => this.knowledge(run), environment: config.automatedTesting,
+          authority: config.environment,
           origin: this.document.location?.origin || '',
           onProgress: (current) => {
             if (this.active(run)) this.navigationProgressChanged.emit(current);
@@ -921,9 +939,9 @@ export class AutoNavigatorComponent implements OnDestroy {
           hostVersion: latest.version, libraryVersion: AUTO_NAVIGATOR_VERSION });
         this.qaReport.set(qaReport);
         this.qaDetails.set(false);
-        this.testContinuation = { featureId: plan.feature.id, objective: request,
+        this.testContinuation.set({ featureId: plan.feature.id, objective: request,
           workflowIds: [...new Set(testPlan.cases.flatMap(({ workflowId }) => workflowId || []))],
-          reportReference: qaReport.reportReference };
+          reportReference: qaReport.reportReference });
         this.qaReportChanged.emit(qaReport);
         try {
           const history = await this.qaHistory.append(qaReport, run.controller.signal);
@@ -1403,6 +1421,10 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.qaDetails.update((value) => !value);
   }
 
+  protected showQaReport(): void {
+    if (this.qaReport() && !this.session()) this.feedback.set(true);
+  }
+
   protected async copyQaReport(scope: NavigatorQaReportScope): Promise<void> {
     const report = this.qaReport();
     const clipboard = this.document.defaultView?.navigator.clipboard;
@@ -1434,11 +1456,11 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   protected rerunCompleteWorkflow(): void {
-    void this.continueFromTest('test', this.testContinuation?.workflowIds);
+    void this.continueFromTest('test', this.testContinuation()?.workflowIds);
   }
 
   private async continueFromTest(mode: 'demo' | 'explainer' | 'test', workflowIds?: readonly string[]): Promise<void> {
-    const continuation = this.testContinuation;
+    const continuation = this.testContinuation();
     const host = this.host;
     if (!continuation || !host?.isAuthenticated() || this.session()) return;
     if (this.qaReport()?.reportReference !== continuation.reportReference) {
@@ -1459,12 +1481,17 @@ export class AutoNavigatorComponent implements OnDestroy {
       this.qaNotice.set('Host state revalidated.');
       this.feedback.set(false);
       this.prompt.set(continuation.objective);
-      if (mode === 'test') {
-        this.pendingTestWorkflowIds = requested;
-        await this.startRequest('test');
-      } else {
-        const workflowId = requested[0];
-        await this.startRequest(mode, workflowId ? { featureId: feature.id, workflowId } : undefined);
+      this.continuationMode = mode;
+      try {
+        if (mode === 'test') {
+          this.pendingTestWorkflowIds = requested;
+          await this.startRequest('test');
+        } else {
+          const workflowId = requested[0];
+          await this.startRequest(mode, workflowId ? { featureId: feature.id, workflowId } : undefined);
+        }
+      } finally {
+        this.continuationMode = undefined;
       }
     } catch (error) {
       this.pendingTestWorkflowIds = undefined;
@@ -1576,7 +1603,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     };
   }
   private executionMode(requested?: NavigatorMode): NavigatorMode {
-    return this.activeAs() ?? requested ?? this.config?.defaultMode ?? 'guide';
+    return this.continuationMode ?? this.activeAs() ?? requested ?? this.config?.defaultMode ?? 'guide';
   }
   private executionStrategy(mode = this.executionMode()): ReturnType<typeof navigatorExecutionStrategy> {
     return this.runtime?.strategy(mode) ?? navigatorExecutionStrategy(mode, this.config?.strategies);

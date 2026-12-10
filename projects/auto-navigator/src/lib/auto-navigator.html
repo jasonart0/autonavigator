@@ -74,6 +74,10 @@
   >
     <span class="anv-badge"><ng-container [ngTemplateOutlet]="sparkles" /></span>
   </button>
+  @if (qaReport() && !feedback() && !session()) {
+    <button class="anv-qa-history-launcher" type="button" (click)="showQaReport()"
+      aria-label="View latest QA report">QA</button>
+  }
 }
 
 @if (dialogEnabled() && modal()) {
@@ -585,12 +589,14 @@
             } @empty { <p>No detailed evidence was recorded.</p> }
           </div>
         }
-        <div class="anv-actions anv-topic-actions">
-          <button type="button" (click)="continueTestAs('demo')">Continue with Demo</button>
-          <button type="button" (click)="continueTestAs('explainer')">Continue with Explainer</button>
-          <button type="button" (click)="rerunFailedTests()">Rerun Failed Tests</button>
-          <button type="button" (click)="rerunCompleteWorkflow()">Rerun Complete Workflow</button>
-        </div>
+        @if (testContinuation()) {
+          <div class="anv-actions anv-topic-actions">
+            <button type="button" (click)="continueTestAs('demo')">Continue with Demo</button>
+            <button type="button" (click)="continueTestAs('explainer')">Continue with Explainer</button>
+            <button type="button" (click)="rerunFailedTests()">Rerun Failed Tests</button>
+            <button type="button" (click)="rerunCompleteWorkflow()">Rerun Complete Workflow</button>
+          </div>
+        }
         @if (qaNotice()) { <p class="anv-notice" role="status">{{ qaNotice() }}</p> }
       </section>
     }

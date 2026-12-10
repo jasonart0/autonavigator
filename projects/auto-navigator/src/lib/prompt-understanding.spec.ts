@@ -3,12 +3,12 @@ import type { NavigatorFeature } from './contracts';
 
 const features: NavigatorFeature[] = [
   { id: 'ai-scribe', name: 'AI Scribe', description: 'Automatically creates clinical notes for doctors.',
-    keywords: ['medical documentation', 'doctor notes'] },
+    keywords: ['medical documentation', 'doctor notes', 'doctor ke notes', 'ai scrib'] },
   { id: 'patient-forms', name: 'Patient Forms', description: 'Manage forms for a patient.',
     keywords: ['intake forms', 'pashent forms'], workflows: [{ id: 'test-forms', name: 'Test forms',
       description: 'Verify every form in this module.', steps: [] }] },
   { id: 'appointments', name: 'Appointments', description: 'Create and manage patient appointments.',
-    keywords: ['booking', 'schedule'], workflows: [{ id: 'new-appointment', name: 'New Appointment',
+    keywords: ['booking', 'schedule', 'apointment', 'appt', 'اپائنٹمنٹ'], workflows: [{ id: 'new-appointment', name: 'New Appointment',
       description: 'Book an appointment.', steps: [] }] },
   { id: 'engagement', name: 'Patient Engagement', description: 'Communicate with and engage patients.' },
 ];
@@ -47,7 +47,7 @@ describe('intelligent prompt understanding', () => {
   });
 
   it('normalizes mixed Roman Urdu without inventing a feature', () => {
-    expect(normalizeNavigatorPrompt('Mujhe pashent ki apointment dikhao')).toContain('patient');
+    expect(normalizeNavigatorPrompt('Mujhe pashent ki apointment dikhao')).toContain('pashent');
     expect(classifyNavigatorPrompt('unknown cheez')).toBe('feature');
     expect(understandNavigatorPrompt('unknown cheez', features).featureId).toBeUndefined();
   });

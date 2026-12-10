@@ -21,7 +21,7 @@ The component accepts the strategy directly:
 
 ```html
 <auto-navigator activeAs="explainer" />
-<ehr-navigator activeAs="demo" />
+<auto-navigator activeAs="demo" />
 ```
 
 Omitting `activeAs` preserves configuration-driven behavior. The old `guide` value remains
@@ -38,6 +38,8 @@ compatible. Provider requests continue to use the stable `guide | demo` transpor
 - `NavigatorWorkflowInfrastructure` for approved controls and host workflow capabilities.
 - `NavigatorSessionInfrastructure` for one abortable execution session.
 - `NavigatorVoiceInfrastructure` for host-backed speech without exposing credentials.
+- `NavigatorSecurityPolicy` for stable environment identity, exact-origin capability authorization,
+  and environment-switch detection.
 - `DemoNavigatorStrategy`, `ExplainerNavigatorStrategy`, and `TestNavigatorStrategy` for
   execution policy.
 
@@ -64,7 +66,7 @@ authorization around asynchronous work.
 
 ## Host responsibilities
 
-An EHR host should contain only:
+A consuming host should contain only:
 
 1. `provideAutoNavigator` configuration and branding.
 2. Authentication and role/permission adapters.
@@ -74,6 +76,25 @@ An EHR host should contain only:
 
 Credentials, provider secrets, reusable session logic, voice orchestration, discovery
 algorithms, and execution policy must not be copied into the host application.
+
+## Security and multi-host isolation
+
+The browser package accepts no provider or database credentials. `provideAutoNavigator` rejects
+secret-like configuration fields, and same-origin browser transports reject API-key/secret headers.
+Provider credentials belong exclusively to authenticated backend routes.
+
+`NavigatorEnvironmentAuthority` supplies a stable, non-secret deployment ID, kind
+(`production | demo | test`), exact browser origin, and capability decision. `NavigatorSecurityPolicy`
+captures that identity for an automatic run and revalidates it before later actions. Production cannot
+authorize automatic Demo, only `test` environments can authorize autonomous Test, and a changed ID,
+kind, origin, or decision stops the run. Autonomous Test can run only in a host-authorized isolated
+demo/test identity and still requires the synthetic-account gate. The library never changes environments or permissions.
+
+`createNavigatorHostAdapter` composes security, knowledge, navigation, and optional workflow
+capabilities. `createCatalogueNavigator` consumes only host-supplied metadata. Its deprecated
+`createEhrNavigator` alias remains source-compatible but has no EHR defaults. The reusable package
+contains no application module names, selectors, URLs, form fields, database structures, or implicit
+workflows. Domain aliases belong in each host feature catalogue.
 
 ## Automatic discovery and knowledge index
 

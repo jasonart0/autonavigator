@@ -4,7 +4,7 @@ export function providerErrorCode(error: unknown): unknown {
 
 const voiceInputMessages = new Map([
   ['NAVIGATOR_NO_SPEECH', 'No speech was detected. Speak closer to the mic and try again.'],
-  ['NAVIGATOR_UNMATCHED_TRANSCRIPT', 'Say the feature name, for example: Show me Scheduler.'],
+  ['NAVIGATOR_UNMATCHED_TRANSCRIPT', 'Say the name of an available feature.'],
   ['NAVIGATOR_PRIVATE_QUESTION', 'Use a product question without private information.'],
 ]);
 
@@ -14,7 +14,7 @@ export function retryableVoiceInputMessage(error: unknown): string | undefined {
 }
 
 export const missingBrainMessage =
-  'OpenAI API key is missing. Set AUTO_NAVIGATOR_OPENAI_API_KEY in the host backend.';
+  'Navigator intelligence is not configured on the secure host backend.';
 
 export function knowledgeErrorMessage(error: unknown): string | undefined {
   switch (providerErrorCode(error)) {
@@ -33,7 +33,7 @@ export function brainErrorMessage(error: unknown): string {
   const code = providerErrorCode(error);
   if (code === 'NAVIGATOR_OPENAI_KEY_MISSING') return missingBrainMessage;
   if (code === 'NAVIGATOR_OPENAI_KEY_INVALID')
-    return 'OpenAI rejected the Navigator API key or its permissions. Check AUTO_NAVIGATOR_OPENAI_API_KEY in the host backend.';
+    return 'The host AI provider rejected its backend credential or permissions. Contact your administrator.';
   if (code === 'NAVIGATOR_BUDGET_EXCEEDED')
     return 'Navigator has reached its AI usage budget. Contact your administrator.';
   if (code === 'NAVIGATOR_RATE_LIMIT')

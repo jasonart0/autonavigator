@@ -6,9 +6,7 @@
   "intro": "Here is the live AI Scribe entry point.",
   "outro": "The AI Scribe chooser is open. Select Open AI Scribe yourself only when you are ready for the recording and consent flow.",
   "result": "The live AI Scribe chooser is visible. Recording has not been started by Navigator.",
-  "availableWhen": {
-    "selector": "patient-content:has(.status button img[src$='/ico_ai.svg'])"
-  },
+  "availableWhen": { "selector": "patient-content:has(.status button img[src$='/ico_ai.svg'])" },
   "steps": [
     {
       "id": "assistant",

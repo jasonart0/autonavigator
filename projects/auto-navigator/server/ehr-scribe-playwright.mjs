@@ -1,4 +1,4 @@
-import liveScribe from '../src/lib/ehr-scribe-live.json' with { type: 'json' };
+import liveScribe from '../../../examples/ehr-configured/ehr-scribe-live.json' with { type: 'json' };
 
 const ehrOrigin = 'https://localhost:4361';
 const timeout = 5000;

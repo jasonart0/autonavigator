@@ -82,7 +82,7 @@ async function setup(
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
       'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot' | 'manualNavigationRoot' |
-      'automatedTesting' | 'preparation' | 'observation' | 'deviceSelection' | 'navigateNamedTabs' | 'liveNavigationOnly'
+      'automatedTesting' | 'environment' | 'preparation' | 'observation' | 'deviceSelection' | 'navigateNamedTabs' | 'liveNavigationOnly'
     >;
   } = {},
 ) {
@@ -349,12 +349,15 @@ describe('Auto Navigator public integration', () => {
     const mock = await setup({ catalogue: synthetic, display: { automatedTesting: {
       sandboxOrigin: document.location.origin, isAuthorized: () => true,
       isSyntheticAccount: () => true, maxLevel: 2,
-    } } });
+    }, environment: { current: () => ({ id: 'component-test', kind: 'test', origin: document.location.origin }),
+      isAuthorized: () => true } } });
     mock.fixture.componentRef.setInput('activeAs', 'test');
     mock.fixture.detectChanges();
     mock.openScreen('scribe');
     const reports = vi.fn();
+    const qaReports = vi.fn();
     mock.component.testReportChanged.subscribe(reports);
+    mock.component.qaReportChanged.subscribe(qaReports);
 
     await mock.explain('Test AI Scribe', 'demo');
 
@@ -363,13 +366,30 @@ describe('Auto Navigator public integration', () => {
     }), expect.any(AbortSignal));
     expect(reports).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'PASS',
       summary: expect.objectContaining({ PASS: 1, FAIL: 0 }) }));
+    expect(qaReports).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'PASS',
+      totalTestCases: 1, coverage: expect.objectContaining({ percentage: 100 }) }));
+    mock.fixture.detectChanges();
+    const labels = [...(mock.fixture.nativeElement as HTMLElement).shadowRoot!.querySelectorAll('button')]
+      .map((button) => button.textContent?.trim());
+    expect(labels).toEqual(expect.arrayContaining(['Copy Full Report', 'Copy Failed Cases',
+      'Copy Test Summary', 'View Detailed Results', 'Continue with Demo', 'Continue with Explainer',
+      'Rerun Failed Tests', 'Rerun Complete Workflow']));
+    const continuationModes: NavigatorMode[] = [];
+    mock.component.sessionStarted.subscribe((mode) => continuationModes.push(mode));
+    (mock.component as unknown as { continueTestAs(mode: 'demo' | 'explainer'): void })
+      .continueTestAs('explainer');
+    await vi.waitFor(() => expect(continuationModes).toContain('explainer'));
+    expect(mock.bridge.loadKnowledge).toHaveBeenCalled();
+    expect(mock.bridge.execute).toHaveBeenCalledOnce();
+    mock.component.stop();
   });
 
   it('reports Test as BLOCKED without host synthetic-test authorization', async () => {
     const mock = await setup({ display: { automatedTesting: {
       sandboxOrigin: document.location.origin, isAuthorized: () => true,
       isSyntheticAccount: () => true, maxLevel: 2,
-    } } });
+    }, environment: { current: () => ({ id: 'component-test', kind: 'test', origin: document.location.origin }),
+      isAuthorized: () => true } } });
     mock.fixture.componentRef.setInput('activeAs', 'test');
     mock.fixture.detectChanges();
     mock.openScreen('scribe');
@@ -663,7 +683,7 @@ describe('Auto Navigator public integration', () => {
     component.sessionStarted.subscribe(started);
     await explain('Add Lead', 'demo');
     await runWorkflow('demo');
-    expect(component.notice()).toContain('OpenAI API key is missing');
+    expect(component.notice()).toContain('Navigator intelligence is not configured');
     expect(component.canExplain()).toBe(false);
     expect(bridge.loadKnowledge).not.toHaveBeenCalled();
     expect(bridge.navigate).not.toHaveBeenCalled();
@@ -677,7 +697,7 @@ describe('Auto Navigator public integration', () => {
       .mockRejectedValue({ code: 'NAVIGATOR_OPENAI_KEY_INVALID' });
     const { bridge, component, runWorkflow, voice } = await setup({ brain: { explain: brain } });
     await runWorkflow('demo');
-    expect(component.notice()).toContain('OpenAI rejected the Navigator API key');
+    expect(component.notice()).toContain('host AI provider rejected its backend credential');
     expect(bridge.navigate).not.toHaveBeenCalled();
     expect(bridge.execute).not.toHaveBeenCalled();
     expect(voice).not.toHaveBeenCalled();
@@ -1065,7 +1085,7 @@ describe('Auto Navigator public integration', () => {
       root.querySelector<HTMLButtonElement>('.anv-request .anv-call-button')!.click();
       await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(3));
       fixture.detectChanges();
-      expect(root.querySelector('.anv-call-status')?.textContent).toContain('Say the feature name');
+      expect(root.querySelector('.anv-call-status')?.textContent).toContain('Say the name of an available feature');
       clarifyListening('Explain AI Scribe');
       await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(5));
       expect(listen.mock.calls[3][2]).toEqual(expect.any(Function));

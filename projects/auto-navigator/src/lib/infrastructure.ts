@@ -10,6 +10,7 @@ import type {
   NavigatorMode,
   NavigatorVoiceProvider,
 } from './contracts';
+import { NavigatorSecurityPolicy } from './security';
 
 abstract class BaseNavigatorStrategy implements NavigatorExecutionStrategy {
   abstract readonly mode: NavigatorActiveMode;
@@ -140,6 +141,7 @@ export class NavigatorVoiceInfrastructure {
 
 /** Central reusable runtime assembled by Angular dependency injection. */
 export class NavigatorRuntimeInfrastructure {
+  readonly security: NavigatorSecurityPolicy;
   readonly intelligence: NavigatorIntelligenceInfrastructure;
   readonly knowledge: NavigatorKnowledgeInfrastructure;
   readonly workflows: NavigatorWorkflowInfrastructure;
@@ -147,6 +149,7 @@ export class NavigatorRuntimeInfrastructure {
   readonly voice: NavigatorVoiceInfrastructure;
 
   constructor(readonly config: NavigatorConfig) {
+    this.security = new NavigatorSecurityPolicy(config.environment);
     this.intelligence = new NavigatorIntelligenceInfrastructure(config.providers?.brain);
     this.knowledge = new NavigatorKnowledgeInfrastructure(config.hostBridge);
     this.workflows = new NavigatorWorkflowInfrastructure(config.hostBridge);

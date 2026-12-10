@@ -1,6 +1,7 @@
 import type {
   NavigatorConfig,
   NavigatorFeature,
+  NavigatorEnvironmentAuthority,
   NavigatorHostBridge,
   NavigatorKnowledge,
   NavigatorOwnedTestRecord,
@@ -12,6 +13,7 @@ import { NavigatorNavigationEngine, type NavigatorApplicationState,
   type NavigatorNavigationDriver, type NavigatorNavigationProgress,
   type NavigatorPlannedAction } from './navigation-engine';
 import { approvedFeatures, safeText, verifiedWorkflow } from './policy';
+import { NavigatorSecurityPolicy, type NavigatorEnvironmentSnapshot } from './security';
 
 export interface NavigatorAutomatedTestRequest {
   runId: string;
@@ -89,6 +91,7 @@ export interface NavigatorAutomatedTestingOptions {
   host: NavigatorHostBridge;
   knowledge(signal: AbortSignal): Promise<NavigatorKnowledge>;
   environment?: NavigatorConfig['automatedTesting'];
+  authority?: NavigatorEnvironmentAuthority;
   origin: string;
   driver?: NavigatorNavigationDriver;
   onProgress?(progress: NavigatorNavigationProgress): void;
@@ -104,7 +107,12 @@ export function inferNavigatorTestLevel(request: string): NavigatorTestLevel {
 
 /** Autonomous QA runner restricted to an explicitly authorized synthetic environment. */
 export class NavigatorAutomatedTestingEngine {
-  constructor(private readonly options: NavigatorAutomatedTestingOptions) {}
+  private readonly security: NavigatorSecurityPolicy;
+  private environmentSnapshot?: NavigatorEnvironmentSnapshot;
+
+  constructor(private readonly options: NavigatorAutomatedTestingOptions) {
+    this.security = new NavigatorSecurityPolicy(options.authority);
+  }
 
   async plan(request: NavigatorAutomatedTestRequest, signal: AbortSignal): Promise<NavigatorAutomatedTestPlan> {
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(request.runId) || !safeText(request.request, 500))
@@ -235,13 +243,15 @@ export class NavigatorAutomatedTestingEngine {
       const mutations = workflow.steps.some(({ risk }) => risk !== 'read');
       try {
         if (mutations || workflow.test?.syntheticData?.length) {
+          if (!this.environmentAuthorized()) throw new Error('The synthetic test environment changed.');
           const prepared = await this.options.host.prepareSyntheticTest!({ runId: plan.id,
             featureId: feature.id, workflowId: workflow.id,
             requirements: workflow.test?.syntheticData || ['Host-approved synthetic record fixture'] }, signal);
           const reference = safeText(prepared.reference, 160);
           if (!reference) throw new Error('The host returned an invalid synthetic fixture reference.');
           const createdAt = new Date().toISOString();
-          const ids = [...new Set((prepared.records || []).flatMap((record) =>
+          const preparedRecords = prepared.records || [];
+          const ids = [...new Set(preparedRecords.flatMap((record) =>
             safeIdentifier(record.recordId) || []))];
           if (!ids.length) throw new Error('The host did not positively identify any Navigator-owned synthetic records.');
           if (ids.some((recordId) => ownedRecords.some((record) => record.recordId === recordId)))
@@ -249,7 +259,7 @@ export class NavigatorAutomatedTestingEngine {
           fixtureReference = reference;
           caseOwnedRecords = ids.map((recordId) => ({ recordId, sessionId: plan.id,
             testRunId: plan.id.replace(/-plan$/, ''), featureId: feature.id,
-            creationTimestamp: validTimestamp(prepared.records.find((item) => item.recordId === recordId)?.createdAt) || createdAt,
+            creationTimestamp: validTimestamp(preparedRecords.find((item) => item.recordId === recordId)?.createdAt) || createdAt,
             verificationStatus: 'NOT VERIFIED', lifecycleStatus: 'ACTIVE', cleanupStatus: 'NOT VERIFIED' }));
           ownedRecords.push(...caseOwnedRecords);
         }
@@ -289,6 +299,7 @@ export class NavigatorAutomatedTestingEngine {
           this.options.onEvidence?.(outcome);
         }
         if (plan.level === 3) {
+          if (!this.environmentAuthorized()) throw new Error('The synthetic test environment changed.');
           const verification = await this.options.host.verifySyntheticTest!({ runId: plan.id,
             featureId: feature.id, workflowId: workflow.id,
             completionSignals: workflow.steps.map(({ completionSignal }) => completionSignal),
@@ -328,6 +339,7 @@ export class NavigatorAutomatedTestingEngine {
             continue;
           }
           try {
+            if (!this.environmentAuthorized()) throw new Error('Cleanup was blocked because the test environment changed.');
             caseOwnedRecords.forEach((record) => {
               record.lifecycleStatus = 'CLEANUP PENDING';
               record.cleanupStatus = 'NOT VERIFIED';
@@ -375,6 +387,7 @@ export class NavigatorAutomatedTestingEngine {
     level: NavigatorTestLevel,
     workflows: readonly NavigatorWorkflow[],
   ): string | undefined {
+    if (!this.options.authority) return 'A trusted test environment authority is required.';
     if (!this.options.host.isAuthenticated()) return 'An authenticated synthetic test account is required.';
     if (knowledge.automaticTest !== true) return 'The host did not authorize autonomous synthetic testing.';
     if (!this.environmentAuthorized()) return 'The current origin or account is not an authorized synthetic test environment.';
@@ -396,8 +409,13 @@ export class NavigatorAutomatedTestingEngine {
     if (!environment) return false;
     try {
       const sandbox = new URL(environment.sandboxOrigin);
-      return !sandbox.username && !sandbox.password && sandbox.origin === environment.sandboxOrigin &&
+      const legacy = !sandbox.username && !sandbox.password && sandbox.origin === environment.sandboxOrigin &&
         sandbox.origin === this.options.origin && environment.isAuthorized() && environment.isSyntheticAccount();
+      if (!legacy) return false;
+      if (!this.options.authority) return true;
+      if (!this.environmentSnapshot)
+        this.environmentSnapshot = this.security.capture('test', this.options.origin);
+      return this.security.authorized('test', this.options.origin, this.environmentSnapshot);
     } catch {
       return false;
     }

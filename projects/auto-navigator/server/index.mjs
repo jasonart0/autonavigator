@@ -3,16 +3,9 @@ import { env } from 'node:process';
 import { parseEnv } from 'node:util';
 import { createProjectAssistant } from './project-assistant.mjs';
 import { createNavigatorProjectDiscovery } from './project-discovery.mjs';
-import { startEhrLocal } from './ehr-local.mjs';
 import { createProviderBudget } from './provider-budget.mjs';
 export { createNavigatorProjectDiscovery } from './project-discovery.mjs';
 export { createConfiguredNarration } from './configured-narration.mjs';
-export { navigateEhrScribeWithPlaywright } from './ehr-scribe-playwright.mjs';
-
-/** Starts the configured Maximus EHR localhost integration using the host's existing CLI and session API. */
-export function startEhrNavigatorLocal(options = {}) {
-  startEhrLocal({ ...options, createNavigatorProjectAssistant, createNavigatorProjectDiscovery });
-}
 
 const intents = [
   'location',

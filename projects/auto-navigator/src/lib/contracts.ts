@@ -23,6 +23,22 @@ export type NavigatorTestLevel = 1 | 2 | 3;
 export type NavigatorTestStatus = 'PASS' | 'FAIL' | 'SKIPPED' | 'BLOCKED' | 'NOT VERIFIED';
 export type NavigatorSyntheticLifecycleStatus =
   'ACTIVE' | 'RETAINED' | 'CLEANUP PENDING' | 'CLEANED' | 'CLEANUP FAILED';
+export type NavigatorEnvironmentKind = 'production' | 'demo' | 'test';
+export type NavigatorEnvironmentCapability = 'read' | 'demo' | 'test';
+
+export interface NavigatorEnvironmentIdentity {
+  /** Stable non-secret deployment identifier. It must change when the environment changes. */
+  id: string;
+  kind: NavigatorEnvironmentKind;
+  /** Exact browser origin, without credentials, paths, queries, or fragments. */
+  origin: string;
+}
+
+/** Trusted host authority used to prevent automatic environment switching or capability escalation. */
+export interface NavigatorEnvironmentAuthority {
+  current(): NavigatorEnvironmentIdentity;
+  isAuthorized(capability: NavigatorEnvironmentCapability, identity: NavigatorEnvironmentIdentity): boolean;
+}
 export type NavigatorFeatureStatus = 'discovered' | 'indexed' | 'verified' | 'restricted' | 'unavailable';
 export type NavigatorFeatureKind =
   'module' | 'submodule' | 'feature' | 'side-menu' | 'button' | 'link' | 'tab' | 'accordion' |
@@ -345,8 +361,8 @@ export interface NavigatorSyntheticTestRequest {
 export interface NavigatorSyntheticTestFixture {
   /** Opaque host-owned reference. It must not contain patient or credential data. */
   reference: string;
-  /** Exact identifiers created for this run. Raw record values must never be returned. */
-  records: readonly { recordId: string; createdAt?: string }[];
+  /** Required for mutation/cleanup: exact created identifiers. Raw record values must never be returned. */
+  records?: readonly { recordId: string; createdAt?: string }[];
 }
 
 export interface NavigatorOwnedTestRecord {
@@ -451,6 +467,8 @@ export interface NavigatorDiscoverySource {
 export interface NavigatorConfig {
   applicationName: string;
   applicationDescription?: string;
+  /** Trusted deployment identity. Required whenever automatic Demo or autonomous Test is configured. */
+  environment?: NavigatorEnvironmentAuthority;
   /** Same-origin base path for the authenticated backend. */
   apiEndpoint?: string;
   /** Requires an authorized transcription route and browser consent. */
@@ -469,7 +487,7 @@ export interface NavigatorConfig {
   screenGuideRoot?: () => HTMLElement | null;
   /** Host-approved container for main tabs in a read-only manual demo. */
   manualNavigationRoot?: () => HTMLElement | null;
-  /** Allow read-only navigation of exact named ARIA tabs inside the configured EHR roots. */
+  /** Allow read-only navigation of exact named ARIA tabs inside configured host roots. */
   navigateNamedTabs?: boolean;
   /** Run verified live navigation without instruction-only answers or generated recaps. */
   liveNavigationOnly?: boolean;

@@ -111,9 +111,8 @@ export async function runManualNavigation(run: ManualNavigation, path: readonly 
     if (!key || !canProceed() || /\b(?:save|submit|delete|send|sign|print|fax|export|merge|upload|logout|record|transcribe)\b/i.test(key)) return label;
     const tab = find(key);
     const following = labels[index + 1];
-    // An already-open record can expose the next exact tab without Navigator touching any record row.
-    if (!tab && following && /^(?:search and select patient|search select patient)$/.test(key) &&
-        find(normalize(following))) continue;
+    // An already-open host prerequisite can expose the next exact registered tab.
+    if (!tab && following && find(normalize(following))) continue;
     if (!tab) return label;
     const reached = panelFor(tab);
     if (reached) { panel = reached; continue; }

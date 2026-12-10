@@ -13,7 +13,7 @@ approved workflow or navigation bridge.
 
 ## Live EHR demos and draft filling
 
-The EHR adapter defaults to `liveNavigationOnly: true`. It opens verified live controls
+The EHR example explicitly sets `liveNavigationOnly: true`. It opens verified live controls
 and gives short progress or blocker messages. Hosts can explicitly opt into instruction-only
 answers again with `liveNavigationOnly: false`.
 
@@ -31,8 +31,8 @@ and are removed from the assistant request.
 
 Keep `navigator-manual.md` in the host project and set
 `knowledge: { source: 'navigator-manual.md', format: 'markdown', autoRefresh: true }`
-in `startEhrNavigatorLocal`. Remove the catalogue import and `catalogue` argument from
-the host's `createEhrNavigator` config and set `cataloguePath: false` on the runner for
+in the host-owned local runner. Remove the catalogue import and `catalogue` argument from
+the host's `createCatalogueNavigator` config and disable the catalogue path in that runner for
 manual-only mode. Hosts that keep registered workflows can use the manual alongside the default
 `src/app/navigator/catalogue.json`, which supplies approved narration to the backend.
 The authenticated backend ranks manual sections and refreshes its index after changes.
@@ -51,7 +51,7 @@ and destination. On each approved button or link, set `data-auto-navigator-view`
 when its destination becomes active. Expose the authorized workspace through
 `screenGuideRoot` and, if needed, the navigation area through `manualNavigationRoot`.
 Supply `describeManualNavigationControl(element)` and
-`executeManualNavigation(controlId, signal)` on the host bridge. With `createEhrNavigator`,
+`executeManualNavigation(controlId, signal)` on the host bridge. With `createCatalogueNavigator`,
 pass those callbacks in its `manualNavigation` option. Resolve a static label and an opaque ID
 from the host's reviewed mapping. In the execution callback, recheck authentication, current
 permissions, and that the registered control is still available, then invoke the host action.
@@ -108,14 +108,17 @@ provideAutoNavigator({
 
 Register stable controls, workflows, completion signals, expected states, permissions, and optional
 workflow `test` metadata. For record-changing workflows, implement `prepareSyntheticTest` and
-`cleanupSyntheticTest`; Navigator receives only their opaque fixture reference, never raw fixture
-values. Level 3 also requires `verifySyntheticTest`. Recheck the test environment, account, permission,
-run ID, fixture reference, and allowed workflow inside every bridge callback. Production knowledge
+`cleanupSyntheticTest`; Navigator receives an opaque fixture reference and exact created record IDs,
+never raw fixture values. Level 3 also requires `verifySyntheticTest`. Recheck the environment,
+account, permission, run ID, fixture reference, exact owned IDs, and allowed workflow inside every callback. Production knowledge
 must omit `automaticTest` and production configuration must omit `automatedTesting`.
 
 Subscribe to `testReportChanged` for the complete plan, per-case status and bounded evidence. A control
 without an approved action and completion signal is reported as `NOT VERIFIED`; a resolved click alone
 never produces `PASS`.
+
+Subscribe to `qaReportChanged` for the sanitized copy-ready report and `qaHistoryChanged` for the
+current bounded persistent snapshot.
 
 ## Single-config EHR integration
 
@@ -126,7 +129,7 @@ In the standalone header, import `EhrNavigatorComponent` from `auto-navigator` a
 and the provider to `providers`, then mount `<ehr-navigator />` once. If the header
 already imports a local `EhrNavigatorComponent` wrapper, replace that import with the
 package import. Pass the host's `catalogue.json` to
-`createEhrNavigator`. Navigator uses `features` for explanatory entries and only uses
+`createCatalogueNavigator`. Navigator uses `features` for explanatory entries and only uses
 `workflows.demos`, `workflows.explainers`, and `workflows.combos` for registered workflows and
 narration. Keep reviewed selectors, destination checks, and permissions in the host catalogue.
 Inventory path labels are descriptive and do not become clicks. The local server reads the same
@@ -156,7 +159,7 @@ For a read-only Playwright check, pass an already signed-in `Page` on
 `https://localhost:4361` with one authorized test chart open:
 
 ```ts
-import { navigateEhrScribeWithPlaywright } from 'auto-navigator/server';
+import { navigateEhrScribeWithPlaywright } from './host-owned/ehr-scribe-playwright.mjs';
 
 await navigateEhrScribeWithPlaywright(page);
 ```
@@ -193,7 +196,7 @@ use their registered risk and confirmation.
 From the EHR project root, start the packaged local runner with the following command.
 
 ```powershell
-node.exe --input-type=module -e "import { startEhrNavigatorLocal } from 'auto-navigator/server'; startEhrNavigatorLocal()"
+node.exe examples/ehr-configured/local.mjs
 ```
 
 To ground AI explanations in your reviewed Markdown manual, set
@@ -389,7 +392,7 @@ Use synthetic data for EHR demo recordings.
 
 To keep the Stop button visible without recording it, set `recordingTarget` to a stable
 selector for the host's app wrapper. Include any dialogs or overlays you want recorded
-inside that wrapper. `createEhrNavigator` defaults to `app-root`. On browsers with Element
+inside that wrapper. Configure `recordingTarget: 'app-root'` explicitly in the host. On browsers with Element
 Capture, the Navigator toolbar is excluded and a floating **Stop recording** button sits
 outside the captured area. If the browser cannot restrict capture, Navigator stops
 before saving a full-tab recording. This uses local browser encoding.
@@ -873,3 +876,51 @@ cleanupSyntheticTest: async ({ runId, fixtureReference, ownedRecordIds }, signal
 Set `workflow.test.retainSyntheticRecords: true` only for an approved synthetic lifecycle. The library
 records those IDs as retained and does not invoke cleanup. Never implement either hook against
 production records or infer ownership from searches, timestamps, names, or fixture values.
+
+## Sprint 8 secure multi-host contract
+
+Use `createNavigatorHostAdapter` to compose the host-owned security, knowledge, navigation, and
+workflow capabilities. The host must revalidate its session, feature/step IDs, permissions, current
+environment, confirmation, and completion correlation inside every action callback.
+
+```ts
+const hostBridge = createNavigatorHostAdapter({
+  security: hostSecurity,
+  knowledge: hostKnowledge,
+  navigation: hostControls,
+  workflow: hostWorkflows,
+});
+
+provideAutoNavigator({
+  applicationName: hostProductName,
+  apiEndpoint: '/api/navigator',
+  hostBridge,
+  environment: {
+    current: () => ({
+      id: deployment.stableId,       // non-secret; changes if deployment identity changes
+      kind: deployment.kind,         // 'production' | 'demo' | 'test'
+      origin: location.origin,
+    }),
+    isAuthorized: (capability, identity) =>
+      deployment.authorizeNavigator(capability, identity.id),
+  },
+});
+```
+
+Automatic Demo and autonomous Test require an isolated `demo` or `test` identity; Test additionally
+requires the synthetic-account and Test-specific authorization gates. Production
+hosts may still use Explainer and host-registered consequential workflows with explicit confirmation,
+but cannot silently escalate to automatic Demo/Test. Do not mutate the authority to switch deployments;
+reload the application under the other deployment and a new stable identity.
+
+The browser config must never contain provider/database API keys, passwords, private keys, client
+secrets, or access-token fields. Browser transports reject API-key headers. Normal same-origin cookies
+or a host session `Authorization` header may authenticate the host backend; that backend owns provider
+credentials and applies server-side authorization.
+
+`createCatalogueNavigator` has no built-in features, selectors, routes, permissions, or workflows.
+Register spelling/language aliases in each host catalogue. `createEhrNavigator` is retained only as a
+deprecated compatibility alias and behaves identically. Host-specific local runners and Playwright
+helpers belong in the host repository or integration test project and are not package exports.
+
+See [Sprint 8](sprint-8-security-multi-host.md) for the final Sprint 9 checklist.

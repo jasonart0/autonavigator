@@ -260,7 +260,9 @@ function isReport(value: unknown): value is NavigatorQaReport {
   if (!value || typeof value !== 'object') return false;
   const report = value as Partial<NavigatorQaReport>;
   return !!reportId(report.reportReference) && !!reportId(report.runId) && Array.isArray(report.failures) &&
-    Array.isArray(report.expectedVersusActual) && Array.isArray(report.ownedRecords);
+    Array.isArray(report.expectedVersusActual) && Array.isArray(report.ownedRecords) &&
+    Array.isArray(report.moduleIds) && Array.isArray(report.failedControlIds) &&
+    !!report.summary && typeof report.summary === 'object' && !!report.coverage && typeof report.coverage === 'object';
 }
 
 function isOwnedRecord(value: unknown): value is NavigatorOwnedTestRecord {

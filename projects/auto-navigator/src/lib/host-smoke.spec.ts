@@ -78,7 +78,7 @@ describe('Host smoke example', () => {
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(navigator.querySelector('.anv-notice')?.textContent).toContain(
-        'OpenAI API key is missing',
+        'Navigator intelligence is not configured',
       );
     });
     expect(host.querySelector<HTMLElement>('#navigator-smoke-lead-form')?.hidden).toBe(true);

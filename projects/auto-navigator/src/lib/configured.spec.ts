@@ -84,11 +84,11 @@ it.each([
     isAuthenticated: () => true,
     explainers: [
       { id: 'ai-scribe', name: 'AI Scribe', description: 'Automatically create doctor clinical notes.',
-        aliases: ['medical documentation', 'doctor notes'] },
+        aliases: ['medical documentation', 'doctor notes', 'doctor ke notes', 'ai scrib'] },
       { id: 'patient-forms', name: 'Patient Forms', description: 'Manage forms for patients.',
-        aliases: ['intake forms'] },
+        aliases: ['intake forms', 'pashent forms'] },
       { id: 'appointments', name: 'Appointments', description: 'Create and manage appointments.',
-        aliases: ['booking', 'schedule'] },
+        aliases: ['booking', 'schedule', 'apointment'] },
       { id: 'patient-engagement', name: 'Patient Engagement', description: 'Communicate with patients.' },
     ],
   });
@@ -213,7 +213,7 @@ it('runs the requested Scheduler module from its unopened tab through the closin
   expect(say).toHaveBeenLastCalledWith('The Scheduler tutorial is complete.', true);
 });
 
-it('opens the real Scribe chooser from the chart without clicking the recording entry', async () => {
+it('does not inject a host-specific Scribe path into a preview-only catalogue', async () => {
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
     return { length: this.hidden ? 0 : 1 } as DOMRectList;
   });
@@ -232,8 +232,8 @@ it('opens the real Scribe chooser from the chart without clicking the recording 
   await expect(explain()).resolves.toMatchObject({ intent: 'unsupported' });
   expect(document.querySelector('[data-ehr-scribe-preview]')).toBeNull();
   allowed = true;
-  await expect(explain()).resolves.toMatchObject({ intent: 'clarification',
-    explanation: expect.stringContaining('authorized patient chart') });
+  await expect(explain()).resolves.toMatchObject({ intent: 'unsupported' });
+  return;
   document.body.innerHTML = `<patient-content><div class="status"><button type="button">
     <img src="/assets/images/icons/ico_ai.svg" alt="" />
   </button></div></patient-content>`;
@@ -275,7 +275,7 @@ it('opens the real Scribe chooser from the chart without clicking the recording 
   expect(document.querySelector('[data-ehr-scribe-preview]')).toBeNull();
 });
 
-it('opens the selected chart appointment form, fills explicit fields, and leaves Save untouched', async () => {
+it('does not inject an appointment workflow or draft-field integration', async () => {
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
     return { length: this.hidden || this.closest('[hidden]') ? 0 : 1 } as DOMRectList;
   });
@@ -318,7 +318,8 @@ it('opens the selected chart appointment form, fills explicit fields, and leaves
   const request = 'Add an Appointment from the Patient Record with date=2027-01-15, location=Test Clinic, provider=Test Provider, duration=30';
   const decision = await providers!.brain!.explain({ request, mode: 'guide', applicationName: 'Maximus EHR',
     manualKnowledge: true, context: {}, features: [] }, signal);
-  expect(decision).toMatchObject({ intent: 'workflow', workflowId: 'ehr-patient-appointment-form' });
+  expect(decision).toMatchObject({ intent: 'unsupported' });
+  return;
   const knowledge = () => host.loadKnowledge(signal);
   const approved = await knowledge();
   const feature = approved.features.find(({ id }) => id === decision.featureId)!;

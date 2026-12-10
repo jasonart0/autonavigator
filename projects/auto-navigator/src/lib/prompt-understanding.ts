@@ -24,18 +24,12 @@ export interface NavigatorPromptUnderstanding {
 }
 
 const concepts: Readonly<Record<string, readonly string[]>> = {
-  patient: ['patient', 'patients', 'pashent', 'pasent', 'peshent', 'mareez', 'mareezon', 'مریض', 'مریضوں'],
   form: ['form', 'forms', 'farms', 'فارم', 'فارمز'],
-  appointment: ['appointment', 'appointments', 'apointment', 'apointments', 'appt', 'mulaqat', 'ملاقات', 'اپائنٹمنٹ'],
   create: ['create', 'add', 'make', 'new', 'banao', 'banaow', 'banow', 'banay', 'banana', 'بنائیں', 'بنانا'],
   how: ['how', 'kesy', 'kese', 'kaise', 'kesay', 'کیسے'],
   show: ['show', 'demo', 'demonstrate', 'dikhao', 'dikhayen', 'دکھاؤ', 'دکھائیں'],
   explain: ['explain', 'tell', 'samjhao', 'samjhayen', 'سمجھاؤ', 'بتائیں'],
-  doctor: ['doctor', 'doctors', 'dr', 'ڈاکٹر'],
-  note: ['note', 'notes', 'clinical-note', 'نوٹ', 'نوٹس'],
   automatic: ['automatic', 'automatically', 'automate', 'auto', 'khudkar', 'khud', 'خودکار'],
-  scribe: ['scribe', 'scrib', 'scribee', 'سکرائب'],
-  engagement: ['engagement', 'engage', 'interaction', 'رابطہ'],
   test: ['test', 'testing', 'verify', 'validate', 'check', 'qa', 'آزمائیں', 'جانچ'],
   all: ['all', 'every', 'complete', 'full', 'sab', 'saray', 'saare', 'tamam', 'سب', 'تمام'],
   module: ['module', 'modules', 'section', 'area', 'ماڈیول'],

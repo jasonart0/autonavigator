@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Sprint 8
+
+- Add stable host environment identities with exact-origin Demo/Test capability authorization and switch detection.
+- Reject provider/database secret fields in browser configuration and API-key headers on browser requests.
+- Add the reusable `createNavigatorHostAdapter` capability composer and generic `createCatalogueNavigator` integration.
+- Remove implicit EHR modules, selectors, workflows, draft fields, localhost runners, and Playwright helpers from package surfaces/assets.
+- Move host-specific aliases and UI metadata into host catalogues while preserving the deprecated compatibility names.
+- Verify independent Warehouse and Learning hosts without shared names, routes, permissions, or data structures.
+
 ## Unreleased — Sprint 7
 
 - Add sanitized copy-ready Markdown/plain-text QA reports, failed-case diagnostics, coverage, and detailed evidence.

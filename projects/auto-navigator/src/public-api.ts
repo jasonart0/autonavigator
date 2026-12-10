@@ -30,7 +30,11 @@ export {
   type NavigatorConfiguredTarget,
 } from './lib/configured';
 export { extendNavigatorKnowledge } from './lib/module-catalogue';
-export { createEhrNavigator, type NavigatorEhrCatalogue } from './lib/ehr-configured';
+export { createCatalogueNavigator, createEhrNavigator, type NavigatorCatalogueOptions,
+  type NavigatorEhrCatalogue, type NavigatorHostCatalogue } from './lib/ehr-configured';
+export { createNavigatorHostAdapter, type NavigatorHostAdapterCapabilities } from './lib/host-adapter';
+export { NavigatorSecurityPolicy, assertNavigatorBrowserConfig, assertNavigatorBrowserHeaders,
+  type NavigatorEnvironmentSnapshot } from './lib/security';
 export { createNavigatorKnowledgeLoader, type NavigatorKnowledgeLoader, type NavigatorMetadataRoute } from './lib/knowledge-sources';
 export {
   NavigatorKnowledgeIndex,

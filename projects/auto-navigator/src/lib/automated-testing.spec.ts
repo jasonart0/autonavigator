@@ -18,6 +18,7 @@ function setup(options: {
   origin?: string;
   retain?: boolean;
   missingRecordIds?: boolean;
+  authority?: NavigatorConfig['environment'];
 } = {}) {
   let revision = 0;
   const button = document.createElement('button');
@@ -71,8 +72,10 @@ function setup(options: {
     sandboxOrigin: 'https://synthetic.test', isAuthorized: () => true,
     isSyntheticAccount: () => options.syntheticAccount !== false, maxLevel: 3, allowMutations: true,
   };
+  const authority = options.authority ?? { current: () => ({ id: 'synthetic-test', kind: 'test' as const,
+    origin: 'https://synthetic.test' }), isAuthorized: () => true };
   const engine = new NavigatorAutomatedTestingEngine({ host, knowledge: host.loadKnowledge.bind(host),
-    environment, origin: options.origin ?? 'https://synthetic.test' });
+    environment, authority, origin: options.origin ?? 'https://synthetic.test' });
   return { engine, host, execute, prepare, cleanup, verify };
 }
 
@@ -119,6 +122,19 @@ it('blocks a wrong origin or non-synthetic account before execution', async () =
     expect((await engine.execute(plan, new AbortController().signal)).status).toBe('BLOCKED');
     expect(execute).not.toHaveBeenCalled();
   }
+});
+
+it('blocks execution when the trusted environment identity changes after planning', async () => {
+  let id = 'test-a';
+  const { engine, execute } = setup({ authority: { current: () => ({ id, kind: 'test',
+    origin: 'https://synthetic.test' }), isAuthorized: () => true } });
+  const plan = await engine.plan({ runId: 'environment-switch', request: 'Test Feature',
+    featureId: 'feature' }, new AbortController().signal);
+  expect(plan.authorized).toBe(true);
+  id = 'test-b';
+  const report = await engine.execute(plan, new AbortController().signal);
+  expect(report.status).toBe('BLOCKED');
+  expect(execute).not.toHaveBeenCalled();
 });
 
 it('passes only after completion and registered application state verification', async () => {

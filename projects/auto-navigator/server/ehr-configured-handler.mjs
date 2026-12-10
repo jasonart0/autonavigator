@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { createConfiguredNarration } from './configured-narration.mjs';
 import { manualFeature, wantsManualOverview } from './manual-knowledge.mjs';
 import { sourceParents } from './project-discovery.mjs';
-import liveScribe from '../src/lib/ehr-scribe-live.json' with { type: 'json' };
-import patientAppointment from '../src/lib/ehr-patient-appointment.json' with { type: 'json' };
+import liveScribe from '../../../examples/ehr-configured/ehr-scribe-live.json' with { type: 'json' };
+import patientAppointment from '../../../examples/ehr-configured/ehr-patient-appointment.json' with { type: 'json' };
 
 const voiceCallGreeting = 'Hi! Which feature would you like me to show you?';
 const voiceCallReplies = new Set([

@@ -8,7 +8,7 @@ import demos from './demos.config.json' with { type: 'json' };
 import explainers from './explainers.config.json' with { type: 'json' };
 import combos from './combos.config.json' with { type: 'json' };
 import packaged from '../ehr-automatic/catalogue.workflows.json' with { type: 'json' };
-import liveScribe from '../../projects/auto-navigator/src/lib/ehr-scribe-live.json' with { type: 'json' };
+import liveScribe from './ehr-scribe-live.json' with { type: 'json' };
 
 const catalogue = { demos, explainers, combos };
 const narration = createConfiguredNarration(catalogue, 'Maximus EHR');

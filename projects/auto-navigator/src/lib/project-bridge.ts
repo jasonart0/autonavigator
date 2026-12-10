@@ -2,6 +2,7 @@ import type { NavigatorConfig, NavigatorFeature, NavigatorFeatureKind, Navigator
   NavigatorHostBridge, NavigatorKnowledge, NavigatorKnowledgeRelationship, NavigatorKnowledgeSourceKind } from './contracts';
 import { createNavigatorHttpProviders, navigatorApiPath } from './http-providers';
 import { safeText } from './policy';
+import { assertNavigatorBrowserHeaders } from './security';
 
 export interface NavigatorProjectBridgeOptions {
   endpoint?: string;
@@ -62,12 +63,14 @@ export function createNavigatorProjectBridge(
 }
 
 async function getKnowledge(path: string, signal: AbortSignal, headers?: HeadersInit): Promise<unknown> {
+  const approvedHeaders = new Headers(headers);
+  assertNavigatorBrowserHeaders(approvedHeaders);
   const response = await fetch(`${path}/knowledge`, {
     method: 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
-    ...(headers ? { headers } : {}),
+    ...(headers ? { headers: approvedHeaders } : {}),
     signal,
   });
   const html = /^text\/html\b/i.test(response.headers.get('Content-Type') ?? '');

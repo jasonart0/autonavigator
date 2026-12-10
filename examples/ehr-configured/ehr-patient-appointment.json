@@ -9,15 +9,13 @@
     "add appointment from the patient record",
     "add an appointment from patient record",
     "add appointment from patient chart",
-    "add an appointment from the patient chart",
+    "add an appointment from patient chart",
     "book appointment from patient record"
   ],
   "description": "Open the New Appointment form for the selected chart.",
   "deniedMessage": "Open one authorized patient chart to demo its New Appointment form.",
   "result": "The New Appointment form is open.",
-  "availableWhen": {
-    "selector": "patient-content:has(.patient-nav:not([hidden]) a[role='tab']:not([aria-disabled='true']))"
-  },
+  "availableWhen": { "selector": "patient-content:has(.patient-nav:not([hidden]) a[role='tab']:not([aria-disabled='true']))" },
   "dialog": { "selector": "ngb-modal-window" },
   "steps": [
     {

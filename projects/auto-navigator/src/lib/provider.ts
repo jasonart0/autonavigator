@@ -2,12 +2,14 @@ import { InjectionToken, Provider } from '@angular/core';
 import type { NavigatorConfig } from './contracts';
 import { createNavigatorHttpProviders } from './http-providers';
 import { NavigatorRuntimeInfrastructure } from './infrastructure';
+import { assertNavigatorBrowserConfig } from './security';
 
 export const NAVIGATOR_CONFIG = new InjectionToken<NavigatorConfig>('Auto Navigator configuration');
 export const NAVIGATOR_RUNTIME = new InjectionToken<NavigatorRuntimeInfrastructure>('Auto Navigator runtime');
 
 export function provideAutoNavigator(config: NavigatorConfig | (() => NavigatorConfig)): Provider[] {
   const configure = (value: NavigatorConfig): NavigatorConfig => {
+    assertNavigatorBrowserConfig(value);
     if (!value.apiEndpoint) return value;
     return {
       ...value,
