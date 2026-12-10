@@ -1,11 +1,71 @@
-export type NavigatorMode = 'guide' | 'demo';
+/** Reusable execution strategy selected by a host or the `activeAs` component input. */
+export type NavigatorActiveMode = 'demo' | 'explainer' | 'test';
+/**
+ * Public execution mode. `guide` is retained as a deprecated alias for `test` so existing
+ * component integrations and provider contracts remain source compatible.
+ */
+export type NavigatorMode = NavigatorActiveMode | 'guide';
+export type NavigatorTransportMode = 'guide' | 'demo';
+
+export interface NavigatorExecutionStrategy {
+  readonly mode: NavigatorActiveMode;
+  /** Stable backend protocol used by older Navigator servers. */
+  readonly transportMode: NavigatorTransportMode;
+  readonly explanationOnly: boolean;
+  readonly allowsNavigation: boolean;
+  readonly allowsWorkflows: boolean;
+  readonly allowsAutomaticActions: boolean;
+}
 export type NavigatorIntent =
   'location' | 'workflow' | 'recommendation' | 'explanation' | 'clarification' | 'unsupported';
 export type NavigatorActionRisk = 'read' | 'record' | 'save' | 'submit' | 'send' | 'modify';
+export type NavigatorFeatureStatus = 'discovered' | 'indexed' | 'verified' | 'restricted' | 'unavailable';
+export type NavigatorFeatureKind =
+  'module' | 'submodule' | 'feature' | 'side-menu' | 'button' | 'link' | 'tab' | 'accordion' |
+  'dropdown' | 'menu' | 'input' | 'form' | 'settings' | 'dialog' | 'workflow';
+export type NavigatorKnowledgeSourceKind =
+  'catalogue' | 'control-api' | 'manual' | 'angular-metadata' | 'documentation' | 'host';
+
+export interface NavigatorDocumentationReference {
+  id: string;
+  title: string;
+  section?: string;
+  source?: NavigatorKnowledgeSourceKind;
+}
+
+export interface NavigatorKnowledgeRelationship {
+  fromFeatureId: string;
+  toFeatureId: string;
+  type: 'parent' | 'child' | 'related' | 'prerequisite';
+}
+
+export interface NavigatorPrerequisite {
+  description: string;
+  featureId?: string;
+  permission?: string;
+  controlId?: string;
+}
 
 export interface NavigatorLocation {
   screenId: string;
   controlId: string;
+}
+
+/** Host-authored state that must be observable through registered controls only. */
+export interface NavigatorStateExpectation {
+  screenId?: string;
+  visibleControlIds?: readonly string[];
+  hiddenControlIds?: readonly string[];
+  selectedControlId?: string;
+  expandedControlId?: string;
+}
+
+/** An approved alternative for the same workflow transition. */
+export interface NavigatorStepAlternative extends NavigatorLocation {
+  id: string;
+  permission?: string;
+  completionSignal?: string;
+  expectedState?: NavigatorStateExpectation;
 }
 
 export interface NavigatorStep extends NavigatorLocation {
@@ -18,6 +78,10 @@ export interface NavigatorStep extends NavigatorLocation {
   permission?: string;
   risk: NavigatorActionRisk;
   confirmation?: string;
+  /** Optional post-action state. Completion is not accepted until this state is also observed. */
+  expectedState?: NavigatorStateExpectation;
+  /** Approved controls that reach the same state when the primary control is unavailable. */
+  alternatives?: readonly NavigatorStepAlternative[];
 }
 
 export interface NavigatorWorkflow {
@@ -27,6 +91,8 @@ export interface NavigatorWorkflow {
   description: string;
   steps: readonly NavigatorStep[];
   expectedResult?: string;
+  /** Other approved workflows that can reach the same outcome. */
+  alternativeWorkflowIds?: readonly string[];
 }
 
 /** Host-authored speech. Use {applicationName} and {featureName} for labels. */
@@ -44,6 +110,16 @@ export interface NavigatorFeature {
   options?: readonly string[];
   limitations?: readonly string[];
   relatedFeatureIds?: readonly string[];
+  parentFeatureIds?: readonly string[];
+  childFeatureIds?: readonly string[];
+  controlIds?: readonly string[];
+  prerequisites?: readonly NavigatorPrerequisite[];
+  authorizedActions?: readonly NavigatorActionRisk[];
+  expectedOutcomes?: readonly string[];
+  documentation?: readonly NavigatorDocumentationReference[];
+  kind?: NavigatorFeatureKind;
+  status?: NavigatorFeatureStatus;
+  sources?: readonly NavigatorKnowledgeSourceKind[];
   permission?: string;
   location?: NavigatorLocation;
   workflows?: readonly NavigatorWorkflow[];
@@ -60,10 +136,47 @@ export interface NavigatorKnowledge {
   /** The authenticated backend has authorized its isolated demo environment. */
   automaticDemo?: boolean;
   manualKnowledge?: boolean;
-  modules: readonly { id: string; name: string; featureIds: readonly string[] }[];
-  screens: readonly { id: string; name: string }[];
-  controls: readonly { id: string; screenId: string; label: string; permission?: string }[];
+  modules: readonly NavigatorModule[];
+  screens: readonly NavigatorScreen[];
+  controls: readonly NavigatorControl[];
   features: readonly NavigatorFeature[];
+  relationships?: readonly NavigatorKnowledgeRelationship[];
+  index?: NavigatorKnowledgeIndexSummary;
+}
+
+export interface NavigatorModule {
+  id: string;
+  name: string;
+  featureIds: readonly string[];
+  parentId?: string;
+  permission?: string;
+}
+
+export interface NavigatorScreen {
+  id: string;
+  name: string;
+  parentScreenId?: string;
+}
+
+export interface NavigatorControl {
+  id: string;
+  screenId: string;
+  label: string;
+  permission?: string;
+  kind?: Exclude<NavigatorFeatureKind, 'module' | 'submodule' | 'feature' | 'workflow'>;
+  parentControlId?: string;
+  authorizedActions?: readonly ('click' | 'fill' | 'select' | 'expand' | 'navigate')[];
+  prerequisiteControlIds?: readonly string[];
+}
+
+export interface NavigatorKnowledgeIndexSummary {
+  revision: string;
+  sourceRevisions: Readonly<Record<string, string>>;
+  discovered: number;
+  indexed: number;
+  verified: number;
+  restricted: number;
+  unavailable: number;
 }
 
 /** Public product metadata from the host's authorized module registry. */
@@ -118,6 +231,18 @@ export interface NavigatorBrainRequest {
   }[];
   previousFeatureId?: string;
   previousStepId?: string;
+  /** Approved state only; raw prior prompts are intentionally not retained. */
+  previousIntent?: NavigatorIntent;
+  /** Deterministic retrieval evidence. The backend must still validate every ID. */
+  promptUnderstanding?: {
+    language: 'english' | 'urdu' | 'roman-urdu' | 'mixed';
+    intent: 'feature' | 'workflow' | 'location' | 'explanation' | 'recommendation' | 'test' | 'unknown';
+    confidence: number;
+    featureId?: string;
+    workflowId?: string;
+    alternatives: readonly string[];
+    clarificationRequired: boolean;
+  };
   /** Set only for an explicit workflow button selection. Typed requests are explanation-only. */
   selectedWorkflow?: { featureId: string; workflowId: string };
 }
@@ -193,19 +318,37 @@ export interface NavigatorCompletion {
   revision: number;
 }
 
-export interface NavigatorHostBridge {
+/** Authentication and data-minimization boundary implemented by the consuming host. */
+export interface NavigatorHostSecurityBridge {
   isAuthenticated(): boolean;
   hasPermission(permission: string): boolean;
   /** Return approved text or null. Implement domain-specific redaction here. */
   sanitizeRequest(request: string): string | null;
+}
+
+/** Authorized knowledge and discovery boundary implemented by the consuming host. */
+export interface NavigatorHostKnowledgeBridge {
   loadKnowledge(signal: AbortSignal): Promise<NavigatorKnowledge>;
   readContext(): NavigatorScreenContext;
+  onAccessChanged?(refresh: () => void): () => void;
+  /** Notify Navigator when catalogue content or its version changes. */
+  onKnowledgeChanged?(refresh: () => void): () => void;
+}
+
+/** Read-only host navigation boundary. Implementations must resolve approved IDs, never selectors from AI output. */
+export interface NavigatorHostNavigationBridge {
   getControl(controlId: string): HTMLElement | null;
+  /** Read state for one registered control without returning its value or other application data. */
+  readControlState?(controlId: string): NavigatorControlState | undefined;
   /** Resolve a live element to a static label and ID from the host's approved control mapping. */
   describeManualNavigationControl?(element: HTMLElement): { id: string; label: string } | null;
   /** Execute an approved read-only manual navigation control. Recheck access and the live target in the host. */
   executeManualNavigation?(controlId: string, signal: AbortSignal): void | Promise<void>;
   navigate?(screenId: string, signal: AbortSignal): Promise<void>;
+}
+
+/** Verified workflow boundary. The host remains authoritative for permissions and completion. */
+export interface NavigatorHostWorkflowBridge {
   execute?(action: NavigatorActionContext, signal: AbortSignal): Promise<void>;
   readCompletionRevision?(completionSignal: string): number;
   waitForCompletion?(
@@ -215,9 +358,20 @@ export interface NavigatorHostBridge {
   /** Fill a verified demo draft in-place without submitting it. Request values stay local. */
   fillDemoDraft?(workflowId: string, request: string, signal: AbortSignal): Promise<string | undefined>;
   cancel?(sessionId: string): void;
-  onAccessChanged?(refresh: () => void): () => void;
-  /** Notify Navigator when catalogue content or its version changes. */
-  onKnowledgeChanged?(refresh: () => void): () => void;
+}
+
+/** Complete secure host boundary consumed by the independent library. */
+export interface NavigatorHostBridge extends NavigatorHostSecurityBridge, NavigatorHostKnowledgeBridge,
+  NavigatorHostNavigationBridge, NavigatorHostWorkflowBridge {}
+
+/** Reusable knowledge source for custom discovery adapters. */
+export interface NavigatorKnowledgeSource {
+  load(signal: AbortSignal): Promise<NavigatorKnowledge>;
+}
+
+/** Reusable live-context source for custom discovery adapters. */
+export interface NavigatorDiscoverySource {
+  read(): NavigatorScreenContext;
 }
 
 export interface NavigatorConfig {
@@ -265,8 +419,10 @@ export interface NavigatorConfig {
   /** Prepare one upcoming verified line for non-streaming voice providers. */
   prefetchNarration?: boolean;
   branding?: { primaryColor?: string; darkColor?: string; logoUrl?: string };
-  /** Guide is the default. Demo requires explicit host action approval. */
+  /** `guide` remains accepted as a deprecated alias for the `test` strategy. */
   defaultMode?: NavigatorMode;
+  /** Optional host overrides for the three reusable library strategies. */
+  strategies?: Partial<Record<NavigatorActiveMode, NavigatorExecutionStrategy>>;
   /** Defaults for a narrated explanation, with opt-in read-only demos. */
   presentation?: NavigatorNarrationLines & { demoOnExplain?: boolean };
   /** Automated interaction runs only on the authorized, isolated demo deployment. */

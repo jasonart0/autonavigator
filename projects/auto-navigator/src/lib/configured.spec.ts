@@ -73,6 +73,46 @@ it('distinguishes explanation, demo and combination and exposes only approved wo
   });
 });
 
+it.each([
+  ['ai scrib', 'ai-scribe'],
+  ['pashent forms', 'patient-forms'],
+  ['apointment kesy banow', 'appointments'],
+  ['doctor ke notes automatically kesy banay', 'ai-scribe'],
+  ['show me patient engagement', 'patient-engagement'],
+])('understands configured multilingual and conversational prompt %s', async (request, featureId) => {
+  const config = createConfiguredNavigator({ document, applicationName: 'Test App', discover: false,
+    isAuthenticated: () => true,
+    explainers: [
+      { id: 'ai-scribe', name: 'AI Scribe', description: 'Automatically create doctor clinical notes.',
+        aliases: ['medical documentation', 'doctor notes'] },
+      { id: 'patient-forms', name: 'Patient Forms', description: 'Manage forms for patients.',
+        aliases: ['intake forms'] },
+      { id: 'appointments', name: 'Appointments', description: 'Create and manage appointments.',
+        aliases: ['booking', 'schedule'] },
+      { id: 'patient-engagement', name: 'Patient Engagement', description: 'Communicate with patients.' },
+    ],
+  });
+  await expect(config.providers!.brain!.explain({ request, mode: 'guide', applicationName: 'Test App',
+    context: {}, features: [] }, new AbortController().signal)).resolves.toMatchObject({ featureId });
+});
+
+it('preserves configured feature context and clarifies materially different matches', async () => {
+  const config = createConfiguredNavigator({ document, applicationName: 'Test App', discover: false,
+    isAuthenticated: () => true, explainers: [
+      { id: 'patient-list', name: 'Patient List', description: 'View the patient list.' },
+      { id: 'patient-chart', name: 'Patient Chart', description: 'Review a patient chart.' },
+      { id: 'ai-scribe', name: 'AI Scribe', description: 'Automatically create clinical notes.' },
+    ],
+  });
+  const brain = config.providers!.brain!;
+  const signal = new AbortController().signal;
+  await expect(brain.explain({ request: 'patient', mode: 'guide', applicationName: 'Test App',
+    context: {}, features: [] }, signal)).resolves.toMatchObject({ intent: 'clarification' });
+  await expect(brain.explain({ request: 'how does it work?', mode: 'guide', applicationName: 'Test App',
+    previousFeatureId: 'ai-scribe', previousIntent: 'explanation', context: {}, features: [] }, signal))
+    .resolves.toMatchObject({ featureId: 'ai-scribe' });
+});
+
 it.each(['How do I add a recrod?', 'Create a record'])('offers the verified workflow for a close match: %s', async (request) => {
   const { providers, deny, open } = setup();
   const brain = providers!.brain!;

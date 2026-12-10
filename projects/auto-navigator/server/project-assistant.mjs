@@ -1,5 +1,6 @@
 import { createNavigatorProjectDiscovery, sourceParents } from './project-discovery.mjs';
 import { createManualKnowledge, manualFeature, matchesManualView, wantsManualOverview } from './manual-knowledge.mjs';
+import { analyzePrompt, rankPromptFeatures } from './prompt-understanding.mjs';
 
 const maxJsonBytes = 64 * 1024;
 const maxAudioBodyBytes = 4 * 1024 * 1024 + 16 * 1024;
@@ -9,7 +10,18 @@ const providerCodes = new Set([
   'NAVIGATOR_OPENAI_KEY_INVALID',
   'NAVIGATOR_BUDGET_EXCEEDED',
   'NAVIGATOR_RATE_LIMIT',
+  'NAVIGATOR_PROVIDER_TIMEOUT',
+  'NAVIGATOR_PROVIDER_NETWORK',
+  'NAVIGATOR_PROVIDER_INTERRUPTED',
   'NAVIGATOR_MANUAL_UNAVAILABLE',
+]);
+const noFallbackProviderCodes = new Set([
+  'NAVIGATOR_OPENAI_KEY_MISSING',
+  'NAVIGATOR_OPENAI_KEY_INVALID',
+  'NAVIGATOR_BUDGET_EXCEEDED',
+  'NAVIGATOR_RATE_LIMIT',
+  'NAVIGATOR_PROVIDER_TIMEOUT',
+  'NAVIGATOR_PROVIDER_INTERRUPTED',
 ]);
 const privateQuestion =
   /\bsk-(?:proj-|svcacct-|admin-)?[\w-]{16,}|\bBearer\s+\S+|\b(?:password|secret|api[-_ ]key|token|mrn|patient name|date of birth)\s*[:=]|\b\d{3}-\d{2}-\d{4}\b|[\w.+-]+@[\w.-]+\.\w+/i;
@@ -51,6 +63,31 @@ const ignoredWords = new Set([
 const stem = (word) => word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
 const moduleKey = (name) => words(name).join(' ');
 
+function editDistance(left, right) {
+  if (left === right) return 0;
+  if (!left.length || !right.length) return Math.max(left.length, right.length);
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row++) {
+    const current = [row];
+    for (let column = 1; column <= right.length; column++) {
+      current[column] = Math.min(
+        current[column - 1] + 1,
+        previous[column] + 1,
+        previous[column - 1] + (left[row - 1] === right[column - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+function closeWord(left, right) {
+  if (left.length < 4 || right.length < 4) return false;
+  const longest = Math.max(left.length, right.length);
+  return Math.abs(left.length - right.length) <= Math.max(1, Math.floor(longest / 4)) &&
+    editDistance(left, right) <= Math.max(1, Math.floor(longest / 4));
+}
+
 function helpModule(input, knowledge) {
   const hint = input.context?.moduleName;
   const matches = typeof hint === 'string' && hint.length <= 120
@@ -86,7 +123,7 @@ function mayNarrateDemo(text, knowledge) {
     knowledge.features.some(({ name }) => Object.values(demoInstruction).some((render) => render(name) === text));
 }
 
-function toProviderFeatures(knowledge, question, hintedId, activeModule) {
+function toProviderFeatures(knowledge, question, hintedId, activeModule, previousFeatureId) {
   const query = words(question);
   const phrase = ` ${query.join(' ')} `;
   const terms = new Set(query.filter((term) => !ignoredWords.has(term)).map(stem));
@@ -100,6 +137,10 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule) {
   }
   const scope = hintedId && knowledge.features.find(({ id }) => id === hintedId);
   const byId = new Map(knowledge.features.map((feature) => [feature.id, feature]));
+  const semantic = new Map(rankPromptFeatures(question, knowledge.features.map((feature) => ({ ...feature,
+    moduleNames: modules.get(feature.id) ?? [],
+    sourceParents: sourceParents(feature, byId).map(({ name }) => name),
+  })), previousFeatureId).map((match) => [match.featureId, match]));
   return (scope ? [scope] : knowledge.features)
     .map((feature) => {
       const moduleNames = modules.get(feature.id) ?? [];
@@ -114,9 +155,12 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule) {
       let score = title.length && phrase.includes(` ${title.join(' ')} `) ? 100 : 0;
       if (score) score += parentNames.filter((name) => phrase.includes(` ${moduleKey(name)} `)).length * 20;
       if (activeModule?.featureIds.includes(feature.id)) score += 1;
+      score += (semantic.get(feature.id)?.score ?? 0) * 2;
       for (const term of terms) {
         if (titleTerms.has(term)) score += 10;
         else if (aliases.has(term)) score += 2;
+        else if ([...titleTerms].some((candidate) => closeWord(term, candidate))) score += 7;
+        else if ([...aliases].some((candidate) => closeWord(term, candidate))) score += 1;
       }
       const featureMetadata = {
         id: feature.id,
@@ -130,7 +174,10 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule) {
         workflows: [],
         hasLocation: false,
       };
-      return { score, featureMetadata };
+      const match = semantic.get(feature.id);
+      return { score, featureMetadata: { ...featureMetadata, ...(match ? {
+        matchConfidence: match.confidence, matchedTerms: match.matchedTerms,
+      } : {}) } };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, 40)
@@ -159,6 +206,34 @@ function localExplanation(features, question, manualSections, overview) {
     options && `Indexed tabs or controls: ${options}.`,
     'Live availability depends on your current screen and access.',
   ].filter(Boolean).join(' ') };
+}
+
+function withManualIndex(knowledge, manualIndex) {
+  if (!manualIndex?.references?.length) return knowledge;
+  const documentation = new Map();
+  for (const reference of manualIndex.references) {
+    const match = analyzePrompt(reference.title, knowledge.features).featureId;
+    if (!match) continue;
+    const entries = documentation.get(match) ?? [];
+    if (entries.length < 24) entries.push(reference);
+    documentation.set(match, entries);
+  }
+  const features = knowledge.features.map((feature) => documentation.has(feature.id) ? {
+    ...feature, status: feature.status === 'verified' ? 'verified' : 'indexed',
+    sources: [...new Set([...(feature.sources ?? ['angular-metadata']), 'manual'])],
+    documentation: [...(feature.documentation ?? []), ...documentation.get(feature.id)],
+  } : feature);
+  const approvedReferences = [...documentation.values()].flat().slice(0, 200);
+  const manualEntry = { ...manualFeature, kind: 'feature', status: 'indexed', sources: ['manual'],
+    ...(approvedReferences.length ? { documentation: approvedReferences } : {}) };
+  const combined = [...features, manualEntry];
+  const status = (value) => combined.filter((feature) => feature.status === value).length;
+  const revision = `${knowledge.index?.revision ?? knowledge.version}-${manualIndex.revision.slice(0, 12)}`;
+  return { ...knowledge, version: `${knowledge.version}-manual-${manualIndex.revision.slice(0, 12)}`,
+    features: combined, index: { revision,
+      sourceRevisions: { ...(knowledge.index?.sourceRevisions ?? {}), manual: manualIndex.revision },
+      discovered: status('discovered'), indexed: status('indexed'), verified: status('verified'),
+      restricted: knowledge.index?.restricted ?? 0, unavailable: status('unavailable') } };
 }
 
 export function createProjectAssistant(options, openAI) {
@@ -205,11 +280,13 @@ export function createProjectAssistant(options, openAI) {
         const load = () =>
           discovery.loadKnowledge((feature, cancel) => allowFeature(feature, caller, cancel), signal);
         if (route === 'knowledge') {
-          const [knowledge] = await Promise.all([load(), manual?.prepare(signal).catch(() => undefined)]);
+          const [base, manualIndex] = await Promise.all([load(), manual?.index(signal).catch(() => undefined)]);
+          const knowledge = manualIndex ? withManualIndex(base, manualIndex) : base;
           const automaticDemo = await options.allowDemo?.(caller, request) === true;
           return reply({ ...knowledge,
             ...(automaticDemo ? { automaticDemo } : {}),
-            ...(manual ? { manualKnowledge: true, features: [...knowledge.features, manualFeature] } : {}),
+            ...(manual ? { manualKnowledge: true,
+              ...(!manualIndex ? { features: [...knowledge.features, manualFeature] } : {}) } : {}),
           });
         }
 
@@ -313,9 +390,19 @@ export function createProjectAssistant(options, openAI) {
         }
         const hint = Array.isArray(input.features) && input.features.length === 1
           ? input.features[0]?.id : undefined;
+        const previous = knowledge.features.find(({ id }) => id === input.previousFeatureId);
+        const previousIntent = ['location', 'workflow', 'recommendation', 'explanation', 'clarification', 'unsupported']
+          .includes(input.previousIntent) ? input.previousIntent : undefined;
         const manualOption = { ...manualFeature, moduleNames: [], workflows: [], hasLocation: false };
-        const features = manualOnly ? [manualOption] : toProviderFeatures(knowledge, approved, hint, activeModule);
+        const features = manualOnly ? [manualOption] : toProviderFeatures(knowledge, approved, hint, activeModule, previous?.id);
         if (!manualOnly && manualSections?.length) features.push(manualOption);
+        const promptUnderstanding = analyzePrompt(approved, features, previous?.id);
+        if (!manualSections?.length && !activeModule && !previous && promptUnderstanding.clarificationRequired) {
+          const alternatives = promptUnderstanding.alternatives.flatMap((id) =>
+            features.find((feature) => feature.id === id)?.name ?? []).slice(0, 3);
+          if (alternatives.length > 1)
+            return reply({ intent: 'clarification', explanation: `Did you mean ${alternatives.join(' or ')}?` });
+        }
         let decision;
         try {
           decision = await openAI().explain({
@@ -325,12 +412,16 @@ export function createProjectAssistant(options, openAI) {
             catalogueVersion: knowledge.version,
             mode: 'guide',
             context: activeModule ? { moduleName: activeModule.name } : {},
+            previousFeatureId: previous?.id,
+            previousIntent,
+            promptUnderstanding,
             manualSections: manualSections?.map(({ heading, text }) => ({ heading, text })),
             manualOverview,
             features,
           }, signal);
         } catch (error) {
           signal.throwIfAborted();
+          if (noFallbackProviderCodes.has(error?.code)) throw error;
           decision = localExplanation(features, approved, manualSections, manualOverview);
           if (!decision) throw error;
         }

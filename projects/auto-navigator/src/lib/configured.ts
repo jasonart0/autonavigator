@@ -10,6 +10,7 @@ import type {
 import { createNavigatorHttpProviders, navigatorApiPath } from './http-providers';
 import { createNavigatorProjectBridge } from './project-bridge';
 import { finalizesDemo, safeText } from './policy';
+import { understandNavigatorPrompt } from './prompt-understanding';
 
 /** A control approved by the developer. Text matching is exact. */
 export interface NavigatorConfiguredTarget {
@@ -183,6 +184,7 @@ function entriesFor(options: NavigatorConfiguredOptions) {
     const workflowId = demo?.workflowId ?? 'demo-' + copy.id;
     const controls = demo?.steps.map((step, index) => ({
       id: copy.id + '-control-' + index, screenId, permission: copy.permission, label: step.label,
+      kind: 'button' as const, authorizedActions: ['click' as const],
     })) ?? [];
     const steps: NavigatorStep[] = demo?.steps.map((step, index) => ({
       id: step.id, screenId, controlId: controls[index].id, instruction: step.instruction,
@@ -192,6 +194,12 @@ function entriesFor(options: NavigatorConfiguredOptions) {
     const feature: NavigatorFeature = {
       id: copy.id, name: copy.name, description: copy.description, keywords: copy.aliases,
       permission: copy.permission,
+      kind: demo ? 'workflow' : 'feature',
+      status: demo ? 'verified' : 'indexed',
+      sources: demo ? ['catalogue', 'control-api'] : ['catalogue'],
+      controlIds: controls.map(({ id }) => id),
+      authorizedActions: demo ? ['read'] : undefined,
+      expectedOutcomes: demo ? [demo.result] : undefined,
       presentation: combo
         ? { demoWorkflowId: workflowId, intro: combo.intro, outro: combo.outro }
         : { narration: false, demoWorkflowId: demo ? workflowId : undefined },
@@ -371,12 +379,30 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
               candidate.commands.has(requested) && (!available(candidate) || inScope(candidate)));
           let [entry] = exact.length === 1 ? exact : [];
           let assumed = false;
+          const understanding = !selection
+            ? understandNavigatorPrompt(input.request, entries.map(({ feature }) => feature), input.previousFeatureId)
+            : undefined;
           let manualDecision: NavigatorBrainDecision | undefined;
           const askHost = () => transport.brain.explain({ ...input, context: {
             ...input.context, moduleName: safeText(readHelpModule?.(), 120),
           } }, signal);
           const innerOverview = /\b(?:all|every|inner|nested|sab|sare|saare|tamam)\s+(?:(?:inner|nested)\s+)?(?:tabs|views|sections|options|features)\b/i.test(input.request);
           if (!selection && discover && innerOverview) return askHost();
+          if (!entry && !selection && !exact.length) {
+            const alternatives = (understanding?.alternatives ?? [])
+              .flatMap((id) => entries.find((candidate) => candidate.feature.id === id) ?? [])
+              .filter((candidate) => inScope(candidate) && available(candidate));
+            if (understanding?.clarificationRequired && alternatives.length > 1) {
+              return { intent: 'clarification', explanation:
+                `Did you mean ${alternatives.slice(0, 3).map(({ feature }) => feature.name).join(' or ')}?` };
+            }
+            const understood = understanding?.featureId && entries.find((candidate) =>
+              candidate.feature.id === understanding.featureId && inScope(candidate) && available(candidate));
+            if (understood) {
+              entry = understood;
+              assumed = true;
+            }
+          }
           if (!entry && !selection && !exact.length) {
             const nearby = entries.filter((candidate) => inScope(candidate) && available(candidate) &&
               [...candidate.commands].some((alias) => similarCommand(requested, alias)));

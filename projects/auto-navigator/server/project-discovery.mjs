@@ -101,7 +101,7 @@ function inspectTemplate(html) {
   const children = new Map();
   const list = [];
   const content = [];
-  const captionTags = /^(?:button|a|label|option|h[1-6]|legend|summary)$/;
+  const captionTags = /^(?:button|a|label|option|h[1-6]|legend|summary|input|textarea|select|form|dialog)$/;
   for (const match of text.matchAll(/<(\/?)([a-z][\w-]*)(?=\s|\/?>)((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi)) {
     const [opening, closing, rawTag, attributes] = match;
     const tag = rawTag.toLowerCase();
@@ -121,7 +121,7 @@ function inspectTemplate(html) {
       parents.add(parent);
       children.set(tag, parents);
     }
-    if (!captionTags.test(tag) && !/^(?:mat-tab|input|textarea|select)$/.test(tag)) continue;
+    if (!captionTags.test(tag) && !/^mat-tab$/.test(tag)) continue;
     const label = /(?:^|\s)(?:aria-label|label|placeholder)\s*=\s*(['"])([^'"<>]{1,110})\1/i.exec(attributes)?.[2];
     const end = match.index + opening.length;
     const body = captionTags.test(tag) &&
@@ -132,8 +132,14 @@ function inspectTemplate(html) {
     if (!caption) continue;
     const tab = tag === 'mat-tab' || /\bngbNavLink\b|(?:^|\s)role\s*=\s*['"]tab['"](?=\s|\/|$)/i.test(attributes);
     if (tab && item) item.label = caption;
+    const role = /(?:^|\s)role\s*=\s*(['"])([^'"]+)\1/i.exec(attributes)?.[2]?.toLowerCase();
+    const kind = tab ? 'tab' : /settings?/i.test(caption) ? 'settings' :
+      role === 'menuitem' ? 'menu' : role === 'dialog' || tag === 'dialog' ? 'dialog' :
+      tag === 'button' ? 'button' : tag === 'a' ? 'link' : tag === 'summary' ? 'accordion' :
+      ['select', 'option'].includes(tag) || role === 'combobox' || role === 'listbox' ? 'dropdown' :
+      ['input', 'textarea', 'label'].includes(tag) ? 'input' : tag === 'form' || tag === 'legend' ? 'form' : 'feature';
     if (labels.has(caption) || labels.size < 30 || (tab && labels.size < 80))
-      labels.set(caption, { parent, tab: tab || labels.get(caption)?.tab });
+      labels.set(caption, { parent, tab: tab || labels.get(caption)?.tab, kind });
   }
   return { labels, children };
 }
@@ -163,13 +169,16 @@ async function scanProject(projectRoot) {
   const references = [];
   let entries = 0;
   let bytes = 0;
-  const add = (source, key, name, areaKeys, owners = []) => {
+  const add = (source, key, name, areaKeys, owners = [], kind) => {
     const id = idFor(source, key, name);
     const feature = Object.freeze({
       id,
       name,
       description: `${name} is ${sourceDescriptions[source]}.`,
       source,
+      kind: kind ?? (source === 'area' ? 'module' : source === 'route' || source === 'module' ? 'submodule' : 'feature'),
+      status: 'discovered',
+      sources: ['angular-metadata'],
     });
     facts.set(id, { feature, areaKeys, owners });
     return id;
@@ -250,8 +259,8 @@ async function scanProject(projectRoot) {
         if (!html) continue;
         const { labels, children } = inspectTemplate(html);
         const labelIds = new Map();
-        for (const [label, { tab }] of labels) {
-          const labelId = add('label', `${key}:${symbol}:${label.toLowerCase()}`, label, managedAreas, [id]);
+        for (const [label, { tab, kind }] of labels) {
+          const labelId = add('label', `${key}:${symbol}:${label.toLowerCase()}`, label, managedAreas, [id], kind);
           facts.get(labelId).tab = tab;
           labelIds.set(label, labelId);
         }
@@ -335,17 +344,34 @@ function knowledgeFrom(approved, areaIds) {
       ? [...areaChildren.filter((child) => child.source === 'label').map((child) => child.name),
           ...areaChildren.filter((child) => child.source === 'component').map((child) => child.name)]
       : [...(labelsById.get(id) ?? [])];
+    const parents = uniqueIds([...owners.filter((owner) => allowed.has(owner)), ...(approvedAreas.get(id) ?? [])]);
     return {
-      id, name, description,
+      id, name, description, kind: feature.kind, status: 'discovered', sources: ['angular-metadata'],
       ...(options.length ? { options: [...new Set(options)].slice(0, 6) } : {}),
-      ...(owners.some((owner) => allowed.has(owner)) ? { relatedFeatureIds: owners.filter((owner) => allowed.has(owner)) } : {}),
+      ...(parents.length ? { parentFeatureIds: parents, relatedFeatureIds: parents } : {}),
       ...(source === 'area' ? { limitations: ['This inferred area does not verify runtime access or workflows.'] }
         : { limitations: ['The source index does not verify the steps required to use this feature.'] }),
     };
   });
+  const children = new Map();
+  for (const feature of features) for (const parent of feature.parentFeatureIds ?? []) {
+    const ids = children.get(parent) ?? [];
+    if (ids.length < 120) ids.push(feature.id);
+    children.set(parent, ids);
+  }
+  for (const feature of features) if (children.has(feature.id)) feature.childFeatureIds = uniqueIds(children.get(feature.id));
+  const relationships = features.flatMap((feature) => (feature.parentFeatureIds ?? []).map((parent) => ({
+    fromFeatureId: feature.id, toFeatureId: parent, type: 'parent',
+  })));
   const modules = [...modulesById.values()];
   const version = createHash('sha256').update(JSON.stringify([modules, features])).digest('hex').slice(0, 16);
-  return { version: `project-${version}`, modules, features, screens: [], controls: [] };
+  return { version: `project-${version}`, modules, features, relationships, screens: [], controls: [],
+    index: { revision: version, sourceRevisions: { 'angular-metadata': version },
+      discovered: features.length, indexed: 0, verified: 0, restricted: 0, unavailable: 0 } };
+}
+
+function uniqueIds(values) {
+  return [...new Set(values)];
 }
 
 function waitForIndex(promise, signal) {
@@ -388,6 +414,10 @@ export function createNavigatorProjectDiscovery({ projectRoot } = {}) {
   let expires = 0;
 
   return {
+    invalidate() {
+      index = undefined;
+      expires = 0;
+    },
     async loadKnowledge(allowFeature, signal) {
       if (typeof allowFeature !== 'function')
         throw new TypeError('Navigator requires an explicit feature authorization callback.');

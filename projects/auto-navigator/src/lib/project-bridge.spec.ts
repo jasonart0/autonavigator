@@ -14,6 +14,12 @@ const projectIndex = {
       options: ['Browse notes'],
       limitations: ['Save is unavailable.'],
       relatedFeatureIds: ['editor', 'restricted'],
+      parentFeatureIds: ['editor'],
+      childFeatureIds: ['restricted'],
+      kind: 'feature',
+      status: 'indexed',
+      sources: ['angular-metadata', 'manual'],
+      documentation: [{ id: 'manual-notes', title: 'Notes guide', section: 'Documentation', source: 'manual' }],
       location: { screenId: 'screen', controlId: 'confirm' },
       workflows: [{ id: 'delete', steps: [{ controlId: 'confirm' }] }],
       presentation: { demoWorkflowId: 'delete' },
@@ -21,6 +27,9 @@ const projectIndex = {
     { id: 'editor', name: 'Editor', description: 'Edit a note.' },
     { id: 'restricted', name: 'Restricted', description: 'Hidden.', permission: 'private' },
   ],
+  relationships: [{ fromFeatureId: 'notes', toFeatureId: 'editor', type: 'parent' }],
+  index: { revision: 'index-1', sourceRevisions: { 'angular-metadata': 'source-1', manual: 'manual-1' },
+    discovered: 1, indexed: 1, verified: 0, restricted: 1, unavailable: 0 },
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -55,7 +64,14 @@ it('fetches the same-origin index on every request and exposes only explanatory 
     options: ['Browse notes'],
     limitations: ['Save is unavailable.'],
     relatedFeatureIds: ['editor'],
+    parentFeatureIds: ['editor'],
+    kind: 'feature',
+    status: 'indexed',
+    sources: ['angular-metadata', 'manual'],
+    documentation: [{ id: 'manual-notes', title: 'Notes guide', section: 'Documentation', source: 'manual' }],
   });
+  expect(knowledge.relationships).toEqual([{ fromFeatureId: 'notes', toFeatureId: 'editor', type: 'parent' }]);
+  expect(knowledge.index).toMatchObject({ revision: 'index-1', indexed: 1, restricted: 1 });
   expect(bridge.execute).toBeUndefined();
   expect(bridge.navigate).toBeUndefined();
   expect(bridge.getControl('confirm')).toBeNull();

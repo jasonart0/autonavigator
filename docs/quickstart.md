@@ -10,10 +10,10 @@ machine, copy it to that machine and use its local path.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.30.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.9.0.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.30-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.9.0-ng19.0.tgz"
 ```
 
 If your Node backend has a separate package manifest, install the same tarball there too.
@@ -50,10 +50,14 @@ const navigatorProvider = provideAutoNavigator(() => {
   standalone: true,
   imports: [AutoNavigatorComponent],
   providers: [navigatorProvider],
-  template: '<auto-navigator />',
+  template: '<auto-navigator activeAs="explainer" />',
 })
 export class AppNavigatorComponent {}
 ```
+
+`activeAs` accepts `demo`, `explainer`, or `test`. Omit it to keep the existing
+`defaultMode` behavior. The deprecated `guide` configuration value remains an alias for
+`test`, so existing integrations continue to compile.
 
 Import `AppNavigatorComponent` into your signed-in layout and place `<app-navigator />` once
 in its header or sidebar. For a bearer-token app, use the authenticated adapters described in

@@ -218,6 +218,7 @@
                     @if (workflow.expectedResult) {
                       <p><strong>Expected result</strong> {{ workflow.expectedResult }}</p>
                     }
+                    @if (workflowEnabled()) {
                     <div class="anv-actions">
                       <button
                         type="button"
@@ -235,6 +236,7 @@
                         </button>
                       }
                     </div>
+                    }
                   </details>
                 }
               </details>

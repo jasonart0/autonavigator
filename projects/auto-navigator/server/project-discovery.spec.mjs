@@ -68,16 +68,63 @@ test('discovers Angular areas, routes, real declarations, and fixed labels witho
   assert.equal(found.get('Reports')?.source, 'component');
   assert.equal(found.get('Export Reports')?.source, 'label');
   assert.equal(found.get('Provider Note')?.source, 'label');
-  assert.deepEqual(Object.keys(found.get('Provider Note')).sort(), ['description', 'id', 'name', 'source']);
+  assert.deepEqual(Object.keys(found.get('Provider Note')).sort(),
+    ['description', 'id', 'kind', 'name', 'source', 'sources', 'status']);
+  assert.equal(found.get('Provider Note').kind, 'button');
   assert.deepEqual(knowledge.screens, []);
   assert.deepEqual(knowledge.controls, []);
   assert.ok(knowledge.features.every((feature) => !feature.workflows && !feature.location));
+  assert.equal(knowledge.index.discovered, knowledge.features.length);
+  assert.ok(knowledge.relationships.some(({ type }) => type === 'parent'));
   const scribeModule = knowledge.modules.find((module) => module.name === 'AI Scribe');
   assert.ok(scribeModule.featureIds.includes(found.get('Provider Note').id));
   assert.ok(scribeModule.featureIds.includes(`module-${scribeModule.id}`));
   assert.deepEqual(knowledge.features.find((feature) => feature.name === 'AI Transcribe').options,
     ['Generate Note', 'Provider Note']);
   assert.doesNotMatch(JSON.stringify(knowledge), /never-return|private environment|example mock|fake test|fake (?:comment|string|hidden)|also not|do not discover|patient\.name|678901234|ai-transcribe\.component/i);
+});
+
+test('classifies registered static UI metadata without reading values or creating live controls', async (context) => {
+  const root = await projectFixture(context, {
+    'src/app/settings/settings.component.ts': `
+      @Component({ selector: 'app-settings', templateUrl: './settings.component.html' })
+      export class SettingsComponent {}
+    `,
+    'src/app/settings/settings.component.html': `
+      <a aria-label="Side Settings">ignored dynamic</a>
+      <button>Save Settings</button>
+      <a role="tab">General</a>
+      <summary>Advanced Options</summary>
+      <select aria-label="Practice Location"><option>Choose Location</option></select>
+      <input aria-label="Search Settings" [value]="privateRecord.name" />
+      <form aria-label="Settings Form"><input value="PRIVATE_VALUE" /></form>
+      <dialog aria-label="Edit Settings"><span>{{ privateRecord.name }}</span></dialog>
+    `,
+  });
+  const knowledge = await createNavigatorProjectDiscovery({ projectRoot: root }).loadKnowledge(() => true);
+  const kinds = new Map(knowledge.features.map(({ name, kind }) => [name, kind]));
+  assert.equal(kinds.get('Save Settings'), 'settings');
+  assert.equal(kinds.get('General'), 'tab');
+  assert.equal(kinds.get('Advanced Options'), 'accordion');
+  assert.equal(kinds.get('Practice Location'), 'dropdown');
+  assert.equal(kinds.get('Search Settings'), 'settings');
+  assert.equal(kinds.get('Settings Form'), 'settings');
+  assert.equal(kinds.get('Edit Settings'), 'settings');
+  assert.deepEqual(knowledge.controls, []);
+  assert.doesNotMatch(JSON.stringify(knowledge), /PRIVATE_VALUE|privateRecord|\[value\]/i);
+});
+
+test('refreshes the static index explicitly after registered metadata changes', async (context) => {
+  const root = await projectFixture(context, {
+    'src/app/home/home.component.ts': '@Component({}) export class HomeComponent {}',
+  });
+  const discovery = createNavigatorProjectDiscovery({ projectRoot: root });
+  const first = await discovery.loadKnowledge(() => true);
+  await writeFile(join(root, 'src/app/home/home.component.html'), '<button>New Registered Action</button>');
+  discovery.invalidate();
+  const second = await discovery.loadKnowledge(() => true);
+  assert.notEqual(second.version, first.version);
+  assert.ok(second.features.some(({ name }) => name === 'New Registered Action'));
 });
 
 test('links a nested Angular tab and inline component labels without exporting source or actions', async (context) => {
@@ -102,8 +149,8 @@ test('links a nested Angular tab and inline component labels without exporting s
     return { knowledge, ancestors: sourceParents(leaf, byId).map(({ name }) => name) };
   };
   const { knowledge, ancestors } = await inspect(() => true);
-  assert.deepEqual(ancestors, ['Vitals', 'Examination', 'Encounter']);
-  assert.deepEqual((await inspect(({ name }) => name !== 'Examination')).ancestors, ['Vitals']);
+  assert.deepEqual(ancestors, ['Vitals', 'Visits', 'Examination', 'Encounter']);
+  assert.deepEqual((await inspect(({ name }) => name !== 'Examination')).ancestors, ['Vitals', 'Visits']);
   assert.doesNotMatch(JSON.stringify(knowledge), /app-vitals|patient\.name|encounter-view\.html/);
   assert.ok(knowledge.features.every((feature) => !feature.workflows && !feature.location));
 });

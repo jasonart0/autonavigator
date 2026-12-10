@@ -1,9 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { promptTokens } from './prompt-understanding.mjs';
 
 const common = new Set('a an the of in within how to do does i is it for and show me explain use work works can you please what where all every inner deep nested full complete feature features tab tabs option options section sections module modules available detail details demo demonstrate through overview ka ke ki mein andr andar dikhao karo kahan kaha kidhar kese kaise sab sare saare tamam'.split(' '));
-const tokens = (text) => text.toLowerCase().replace(/\b[a-z](?:\.[a-z]){2,}\b/g, (value) => value.replace(/\./g, ''))
-  .match(/[\p{L}\p{N}]+/gu) ?? [];
+const tokens = (text) => promptTokens(text.toLowerCase()
+  .replace(/\b[a-z](?:\.[a-z]){2,}\b/g, (value) => value.replace(/\./g, '')));
 const searchTokens = (text) => tokens(text).filter((word) => word.length > 1 && !common.has(word))
   .map((word) => /^(?:add|adding|create|creating|new)$/.test(word) ? 'create' : word.length > 4 ? word.replace(/s$/, '') : word);
 const terms = (text) => new Set(searchTokens(text));
@@ -76,7 +77,7 @@ function index(markdown) {
   }
   return sections.filter(({ lines }) => lines.length).map(({ heading, parents, lines }, position) => {
     const text = lines.join('\n');
-    return { heading, text, position, titleTerms: terms(heading), parentTerms: terms(parents.join(' ')),
+    return { heading, parents, text, position, titleTerms: terms(heading), parentTerms: terms(parents.join(' ')),
       bodyTerms: terms(text), views: namedViews(text).filter((label) => terms(label).size).map(words) };
   });
 }
@@ -150,6 +151,18 @@ export function createManualKnowledge({ source, autoRefresh = true }) {
     const sections = await load();
     signal?.throwIfAborted();
     return { sections: sections.length, revision: cached.hash };
+  };
+  /** Safe title-only references for the project index. Manual body text remains backend-only. */
+  search.index = async (signal) => {
+    signal?.throwIfAborted();
+    const sections = await load();
+    signal?.throwIfAborted();
+    return { revision: cached.hash, references: sections.slice(0, 2_000).map(({ heading, parents, position }) => ({
+      id: `manual-${createHash('sha256').update(`${position}\0${parents.join('/')}\0${heading}`).digest('hex').slice(0, 20)}`,
+      title: heading.slice(0, 140),
+      ...(parents.length ? { section: parents.join(' > ').slice(0, 140) } : {}),
+      source: 'manual',
+    })) };
   };
   return search;
 }

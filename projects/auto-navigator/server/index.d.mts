@@ -65,9 +65,13 @@ export interface NavigatorDiscoveredFeature {
   readonly name: string;
   readonly description: string;
   readonly source: 'route' | 'component' | 'module' | 'area' | 'label';
+  readonly kind: import('auto-navigator').NavigatorFeatureKind;
+  readonly status: 'discovered';
+  readonly sources: readonly ['angular-metadata'];
 }
 
 export function createNavigatorProjectDiscovery(options: { projectRoot: string }): {
+  invalidate(): void;
   loadKnowledge(
     allowFeature: (feature: NavigatorDiscoveredFeature, signal?: AbortSignal) => boolean | Promise<boolean>,
     signal?: AbortSignal,

@@ -6,8 +6,10 @@ import type {
   NavigatorLocation,
   NavigatorMode,
   NavigatorScreenContext,
+  NavigatorStateExpectation,
   NavigatorWorkflow,
 } from './contracts';
+import { rankNavigatorFeatures, understandNavigatorPrompt } from './prompt-understanding';
 
 export function containsSensitiveText(value: string): boolean {
   return /\bsk-(?:proj-|svcacct-|admin-)?[\w-]{16,}|\bBearer\s+\S+|\b(?:password|secret|api[-_ ]key|token|mrn|patient name|date of birth)\s*[:=]|\b\d{3}-\d{2}-\d{4}\b|[\w.+-]+@[\w.-]+\.\w+/i.test(
@@ -34,6 +36,26 @@ export function finalizesDemo(element: HTMLElement): boolean {
 
 const identifier = /^[a-zA-Z0-9_-]{1,80}$/;
 const risks = new Set(['read', 'record', 'save', 'submit', 'send', 'modify']);
+
+function approvedStateExpectation(
+  knowledge: NavigatorKnowledge,
+  bridge: NavigatorHostBridge,
+  expected?: NavigatorStateExpectation,
+): boolean {
+  if (!expected) return true;
+  if (expected.screenId &&
+      (!identifier.test(expected.screenId) || !knowledge.screens.some(({ id }) => id === expected.screenId)))
+    return false;
+  const ids = [
+    ...(expected.visibleControlIds || []),
+    ...(expected.hiddenControlIds || []),
+    ...(expected.selectedControlId ? [expected.selectedControlId] : []),
+    ...(expected.expandedControlId ? [expected.expandedControlId] : []),
+  ];
+  return ids.length <= 30 && new Set(ids).size === ids.length && ids.every((id) =>
+    identifier.test(id) && knowledge.controls.some((control) =>
+      control.id === id && permitted(bridge, control.permission)));
+}
 
 export function permitted(bridge: NavigatorHostBridge, permission?: string): boolean {
   return bridge.isAuthenticated() && (!permission || bridge.hasPermission(permission));
@@ -98,6 +120,7 @@ export function approvedFeatures(
   return knowledge.features.filter(
     (feature) =>
       identifier.test(feature.id) &&
+      feature.status !== 'restricted' &&
       permitted(bridge, feature.permission) &&
       counts.get(feature.id) === 1,
   );
@@ -109,6 +132,7 @@ export function verifiedWorkflow(
   feature: NavigatorFeature,
   id: string,
 ): NavigatorWorkflow | undefined {
+  if (feature.status === 'restricted' || feature.status === 'unavailable') return;
   const candidates = feature.workflows?.filter((workflow) => workflow.id === id);
   if (!identifier.test(id) || candidates?.length !== 1) return;
   const workflow = candidates[0];
@@ -130,9 +154,25 @@ export function verifiedWorkflow(
         risks.has(step.risk) &&
         (step.risk === 'read' || safeText(step.confirmation)) &&
         (!step.guideEvent || ['click', 'input', 'change', 'submit'].includes(step.guideEvent)) &&
+        approvedStateExpectation(knowledge, bridge, step.expectedState) &&
+        (!step.alternatives || (
+          step.alternatives.length <= 8 &&
+          new Set(step.alternatives.map(({ id }) => id)).size === step.alternatives.length &&
+          step.alternatives.every((alternative) =>
+            identifier.test(alternative.id) &&
+            registered(knowledge, bridge, alternative) &&
+            permitted(bridge, alternative.permission) &&
+            (!alternative.completionSignal || identifier.test(alternative.completionSignal)) &&
+            approvedStateExpectation(knowledge, bridge, alternative.expectedState))
+        )) &&
         (!step.allowDemo || bridge.execute),
     )
   ) {
+    if (workflow.alternativeWorkflowIds && (
+      workflow.alternativeWorkflowIds.length > 8 ||
+      new Set(workflow.alternativeWorkflowIds).size !== workflow.alternativeWorkflowIds.length ||
+      workflow.alternativeWorkflowIds.some((alternativeId) => !identifier.test(alternativeId))
+    )) return;
     return workflow;
   }
   return undefined;
@@ -151,10 +191,6 @@ export function verifiedPresentationDemo(
   return undefined;
 }
 
-function searchWords(value: string): string[] {
-  return value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) || [];
-}
-
 function relevantFeatures(
   features: NavigatorFeature[],
   request: string,
@@ -162,32 +198,14 @@ function relevantFeatures(
   previousFeatureId?: string,
 ): NavigatorFeature[] {
   if (features.length <= 60) return features;
-  const terms = searchWords(request);
-  const distinctTerms = new Set(terms);
-  const phrase = ` ${terms.join(' ')} `;
-
-  return features
-    .map((feature) => {
-      const names = [
-        feature.name,
-        ...(feature.keywords || []),
-        ...(moduleNames.get(feature.id) || []),
-      ];
-      const words = names.map((name) => searchWords(safeText(name, 120) || ''));
-      const exact = words.some((name) => name.length && phrase.includes(` ${name.join(' ')} `));
-      const nameMatches = new Set(words.flat().filter((word) => distinctTerms.has(word))).size;
-      const details = searchWords(safeText(feature.description, 600) || '');
-      const detailMatches = new Set(details.filter((word) => distinctTerms.has(word))).size;
-      const score = Number(exact) * 1000 + nameMatches * 10 + detailMatches;
-      return { feature, score };
-    })
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        Number(b.feature.id === previousFeatureId) - Number(a.feature.id === previousFeatureId),
-    )
-    .slice(0, 60)
-    .map(({ feature }) => feature);
+  const enriched = features.map((feature) => ({ ...feature,
+    keywords: [...(feature.keywords ?? []), ...(moduleNames.get(feature.id) ?? [])],
+  }));
+  const byId = new Map(features.map((feature) => [feature.id, feature]));
+  const ranked = rankNavigatorFeatures(request, enriched, previousFeatureId)
+    .flatMap(({ featureId }) => byId.get(featureId) ?? []);
+  const included = new Set(ranked.map(({ id }) => id));
+  return [...ranked, ...features.filter(({ id }) => !included.has(id))].slice(0, 60);
 }
 
 export function brainRequest(
@@ -198,6 +216,7 @@ export function brainRequest(
   bridge: NavigatorHostBridge,
   previousFeatureId?: string,
   previousStepId?: string,
+  previousIntent?: NavigatorBrainRequest['previousIntent'],
   selectedWorkflow?: NavigatorBrainRequest['selectedWorkflow'],
 ): NavigatorBrainRequest {
   const features = approvedFeatures(knowledge, bridge);
@@ -227,6 +246,13 @@ export function brainRequest(
   const candidates = selected
     ? [selected]
     : relevantFeatures(features, request, moduleNames, previous?.id);
+  const understanding = understandNavigatorPrompt(request, features.map((feature) => ({ ...feature,
+    keywords: [...(feature.keywords ?? []), ...(moduleNames.get(feature.id) ?? [])],
+  })), previous?.id);
+  const understoodFeature = features.find(({ id }) => id === understanding.featureId);
+  const understoodWorkflow = understoodFeature && understanding.workflowId
+    ? verifiedWorkflow(knowledge, bridge, understoodFeature, understanding.workflowId)
+    : undefined;
   let instructionBudget = 8_000;
   const allowedIds = new Set(features.map(({ id }) => id));
   const cleanList = (items?: readonly string[]) =>
@@ -240,6 +266,16 @@ export function brainRequest(
     context: approvedContext(knowledge, bridge),
     previousFeatureId: previous?.id,
     previousStepId: previousStepIsApproved ? previousStepId : undefined,
+    previousIntent: previous && previousIntent,
+    promptUnderstanding: {
+      language: understanding.language,
+      intent: understanding.intent,
+      confidence: understanding.confidence,
+      featureId: understoodFeature?.id,
+      workflowId: understoodWorkflow?.id,
+      alternatives: understanding.alternatives,
+      clarificationRequired: understanding.clarificationRequired,
+    },
     selectedWorkflow,
     features: candidates.map((feature) => ({
       id: feature.id,
@@ -271,7 +307,7 @@ export function brainRequest(
           },
         ];
       }),
-      hasLocation: !!feature.location && registered(knowledge, bridge, feature.location),
+      hasLocation: feature.status !== 'unavailable' && !!feature.location && registered(knowledge, bridge, feature.location),
     })),
   };
 }

@@ -121,6 +121,9 @@ test('builds fresh authorized knowledge and sends only scoped product evidence t
   const knowledge = await response.json();
   assert.deepEqual(knowledge.features.map(({ name }) => name), ['Scheduling', 'User Manual']);
   assert.equal(knowledge.manualKnowledge, true);
+  assert.match(knowledge.version, /-manual-/);
+  assert.deepEqual(knowledge.features[0].documentation.map(({ title }) => title), ['Scheduling']);
+  assert.doesNotMatch(JSON.stringify(knowledge), /Internal billing/);
   assert.equal((await (await assistant.handle(makeRequest('knowledge', null, 'admin'))).json())
     .features.some(({ name }) => name === 'Billing'), true);
 
@@ -176,6 +179,123 @@ test('answers from reviewed manual evidence when the AI provider fails', async (
   assert.deepEqual(decision.manualSources, ['Scheduling']);
   assert.match(decision.explanation, /review the selected day/);
   assert.doesNotMatch(decision.explanation, /synthetic provider failure/);
+});
+
+test('does not mask exhausted provider credits with a manual fallback', async (context) => {
+  const root = await project(context);
+  const source = join(root, 'nav.md');
+  await writeFile(source, '## Scheduling\nUse the calendar to review the selected day.');
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: root, knowledge: { source },
+    authenticate: () => 'employee', allowFeature: () => true, sanitizeQuestion: (question) => question,
+    openAI: { apiKey: 'fake-openai-test-key' },
+  });
+  context.mock.method(globalThis, 'fetch', async () => Response.json({
+    error: { code: 'insufficient_quota' },
+  }, { status: 429 }));
+  const response = await assistant.handle(makeRequest('explain', { request: 'Explain Scheduling' }));
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), { code: 'NAVIGATOR_BUDGET_EXCEEDED' });
+});
+
+test('keeps a misspelled authorized feature inside the scoped GPT evidence', async (context) => {
+  const root = await project(context);
+  const app = join(root, 'src', 'app');
+  for (let index = 0; index < 45; index++) {
+    await writeFile(join(app, `other-${index}.component.ts`), `
+      import { Component } from '@angular/core';
+      @Component({ selector: 'app-other-${index}', template: '' })
+      export class OtherFeature${index}Component {}
+    `);
+  }
+  await writeFile(join(app, 'ai-scribe.component.ts'), `
+    import { Component } from '@angular/core';
+    @Component({ selector: 'app-ai-scribe', template: '' })
+    export class AiScribeComponent {}
+  `);
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: root,
+    authenticate: () => 'employee', allowFeature: () => true, sanitizeQuestion: (question) => question,
+    openAI: { apiKey: 'fake-openai-test-key' },
+  });
+  context.mock.method(globalThis, 'fetch', async (_url, request) => {
+    const evidence = JSON.parse(JSON.parse(request.body).input);
+    const feature = evidence.features.find(({ name }) => name.toLowerCase() === 'ai scribe');
+    assert.ok(feature, 'the typo-tolerant candidate set should include AI Scribe');
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{
+      type: 'output_text', text: JSON.stringify({
+        intent: 'explanation', featureId: feature.id, explanation: 'AI Scribe is available.',
+      }),
+    }] }] });
+  });
+  const response = await assistant.handle(makeRequest('explain', { request: 'scrib' }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).explanation, 'AI Scribe is available.');
+});
+
+test('sends approved multilingual retrieval and follow-up context to GPT', async (context) => {
+  const root = await project(context);
+  const app = join(root, 'src', 'app');
+  await writeFile(join(app, 'ai-scribe.component.ts'), `
+    import { Component } from '@angular/core';
+    @Component({ selector: 'app-ai-scribe', template: '' })
+    export class AiScribeComponent {}
+  `);
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: root,
+    authenticate: () => 'employee', allowFeature: () => true, sanitizeQuestion: (question) => question,
+    openAI: { apiKey: 'fake-openai-test-key' },
+  });
+  const knowledge = await (await assistant.handle(makeRequest('knowledge'))).json();
+  const scribe = knowledge.features.find(({ name }) => name.toLowerCase() === 'ai scribe');
+  assert.ok(scribe);
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (_url, request) => {
+    const evidence = JSON.parse(JSON.parse(request.body).input);
+    assert.equal(evidence.previousFeatureId, scribe.id);
+    assert.equal(evidence.previousIntent, 'explanation');
+    assert.equal(evidence.promptUnderstanding.featureId, scribe.id);
+    assert.equal(evidence.promptUnderstanding.intent, 'explanation');
+    assert.ok(evidence.features.some(({ id }) => id === scribe.id));
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{
+      type: 'output_text', text: JSON.stringify({ intent: 'explanation', featureId: scribe.id,
+        explanation: 'AI Scribe creates an approved documentation draft.', closing: null,
+        exploreAll: null, workflowId: null, proposedStepIds: null }),
+    }] }] });
+  });
+  const response = await assistant.handle(makeRequest('explain', {
+    request: 'how does it work?', previousFeatureId: scribe.id, previousIntent: 'explanation',
+  }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).featureId, scribe.id);
+  assert.equal(fetchMock.mock.calls.length, 1);
+});
+
+test('clarifies materially different authorized features before GPT', async (context) => {
+  const root = await project(context);
+  const app = join(root, 'src', 'app');
+  await writeFile(join(app, 'patient-list.component.ts'), `
+    import { Component } from '@angular/core';
+    @Component({ selector: 'app-patient-list', template: '' })
+    export class PatientListComponent {}
+  `);
+  await writeFile(join(app, 'patient-chart.component.ts'), `
+    import { Component } from '@angular/core';
+    @Component({ selector: 'app-patient-chart', template: '' })
+    export class PatientChartComponent {}
+  `);
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project', projectRoot: root,
+    authenticate: () => 'employee', allowFeature: () => true, sanitizeQuestion: (question) => question,
+    openAI: { apiKey: 'fake-openai-test-key' },
+  });
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('GPT should not be called for a deterministic ambiguity.');
+  });
+  const response = await assistant.handle(makeRequest('explain', { request: 'patient' }));
+  const decision = await response.json();
+  assert.equal(decision.intent, 'clarification');
+  assert.match(decision.explanation, /Patient Chart|Patient List/);
+  assert.equal(fetchMock.mock.calls.length, 0);
 });
 
 test('blocks private questions, workflow selection and unapproved speech before contacting OpenAI', async (context) => {

@@ -3,7 +3,20 @@
  */
 
 export { AutoNavigatorComponent, AutoNavigatorComponent as EhrNavigatorComponent } from './lib/auto-navigator';
-export { provideAutoNavigator } from './lib/provider';
+export { NAVIGATOR_CONFIG, NAVIGATOR_RUNTIME, provideAutoNavigator } from './lib/provider';
+export {
+  DemoNavigatorStrategy,
+  ExplainerNavigatorStrategy,
+  NavigatorIntelligenceInfrastructure,
+  NavigatorKnowledgeInfrastructure,
+  NavigatorRuntimeInfrastructure,
+  NavigatorSessionInfrastructure,
+  NavigatorVoiceInfrastructure,
+  NavigatorWorkflowInfrastructure,
+  TestNavigatorStrategy,
+  activeNavigatorMode,
+  navigatorExecutionStrategy,
+} from './lib/infrastructure';
 export { createNavigatorHttpProviders } from './lib/http-providers';
 export { createDiscoveredNavigator, createNavigatorProjectBridge,
   type NavigatorDiscoveredOptions, type NavigatorProjectBridgeOptions } from './lib/project-bridge';
@@ -18,5 +31,36 @@ export {
 } from './lib/configured';
 export { extendNavigatorKnowledge } from './lib/module-catalogue';
 export { createEhrNavigator, type NavigatorEhrCatalogue } from './lib/ehr-configured';
-export { createNavigatorKnowledgeLoader, type NavigatorMetadataRoute } from './lib/knowledge-sources';
+export { createNavigatorKnowledgeLoader, type NavigatorKnowledgeLoader, type NavigatorMetadataRoute } from './lib/knowledge-sources';
+export {
+  NavigatorKnowledgeIndex,
+  type NavigatorKnowledgeFragment,
+  type NavigatorKnowledgeIndexOptions,
+  type NavigatorKnowledgeIndexSource,
+  type NavigatorKnowledgeSearchResult,
+} from './lib/knowledge-index';
+export {
+  NavigatorNavigationEngine,
+  type NavigatorApplicationState,
+  type NavigatorNavigationDriver,
+  type NavigatorNavigationEngineOptions,
+  type NavigatorNavigationPhase,
+  type NavigatorNavigationPlan,
+  type NavigatorNavigationProgress,
+  type NavigatorNavigationRequest,
+  type NavigatorNavigationResult,
+  type NavigatorPlannedAction,
+} from './lib/navigation-engine';
+export {
+  classifyNavigatorPrompt,
+  navigatorIntent,
+  navigatorPromptTokens,
+  normalizeNavigatorPrompt,
+  rankNavigatorFeatures,
+  understandNavigatorPrompt,
+  type NavigatorPromptCandidate,
+  type NavigatorPromptIntent,
+  type NavigatorPromptLanguage,
+  type NavigatorPromptUnderstanding,
+} from './lib/prompt-understanding';
 export type * from './lib/contracts';

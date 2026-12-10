@@ -214,6 +214,34 @@ test('keeps explicit workflows separate and reports rejected keys', async (conte
   await assert.rejects(() => client.explain(input), { code: 'NAVIGATOR_OPENAI_KEY_INVALID' });
 });
 
+test('classifies provider quota, network, timeout, and interrupted response failures', async (context) => {
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-navigator-test-key');
+  configureEnv(context, 'AUTO_NAVIGATOR_RESPONSES_TIMEOUT_MS', undefined);
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => Response.json({
+    error: { code: 'insufficient_quota' },
+  }, { status: 429 }));
+  const client = createNavigatorOpenAI();
+  await assert.rejects(() => client.explain(input), { code: 'NAVIGATOR_BUDGET_EXCEEDED' });
+  fetchMock.mock.mockImplementation(async () => Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429 }));
+  await assert.rejects(() => client.explain(input), { code: 'NAVIGATOR_RATE_LIMIT' });
+  fetchMock.mock.mockImplementation(async () => { throw new TypeError('synthetic network failure'); });
+  await assert.rejects(() => client.explain(input), { code: 'NAVIGATOR_PROVIDER_NETWORK' });
+  fetchMock.mock.mockImplementation(async () => new Response('{', {
+    headers: { 'Content-Type': 'application/json' },
+  }));
+  await assert.rejects(() => client.explain(input), { code: 'NAVIGATOR_PROVIDER_INTERRUPTED' });
+
+  configureEnv(context, 'AUTO_NAVIGATOR_RESPONSES_TIMEOUT_MS', '500');
+  const timedClient = createNavigatorOpenAI({ apiKey: 'fake' });
+  fetchMock.mock.mockImplementation((_url, request) => new Promise((resolve, reject) => {
+    const keepAlive = setTimeout(() => reject(new Error('timeout signal did not abort')), 1_000);
+    void resolve;
+    request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });
+    request.signal.addEventListener('abort', () => clearTimeout(keepAlive), { once: true });
+  }));
+  await assert.rejects(() => timedClient.explain(input), { code: 'NAVIGATOR_PROVIDER_TIMEOUT' });
+});
+
 test('accepts provider configuration from the host backend', async (context) => {
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-environment-key');
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS', undefined);

@@ -276,10 +276,10 @@ Run the command for your Angular version in the consuming project folder.
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.30.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.9.0.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-0.8.30-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-0.9.0-ng19.0.tgz"
 ```
 
 Create a separate `src/app/navigator/` folder alongside your app and layout components. Keep

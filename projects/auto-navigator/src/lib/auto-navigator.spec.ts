@@ -219,6 +219,51 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  it('never executes a workflow whose indexed feature is unavailable', async () => {
+    const unavailable = structuredClone(catalogue);
+    unavailable.features[0].status = 'unavailable';
+    const mock = await setup({ catalogue: unavailable, defaultMode: 'guide' });
+
+    await mock.runWorkflow('guide');
+
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+    expect(mock.component.notice()).toContain('could not verify');
+  });
+
+  it('preserves approved feature and intent context across conversational turns', async () => {
+    const brain = vi.fn<NavigatorBrainProvider['explain']>(async () => ({
+      intent: 'explanation', featureId: 'scribe', explanation: 'Approved AI Scribe explanation.',
+    }));
+    const mock = await setup({ brain: { explain: brain }, defaultMode: 'guide' });
+
+    await mock.explain('ai scrib', 'guide');
+    await mock.explain('how does it work?', 'guide');
+
+    expect(brain).toHaveBeenCalledTimes(2);
+    expect(brain.mock.calls[1][0]).toMatchObject({
+      previousFeatureId: 'scribe', previousIntent: 'explanation',
+      promptUnderstanding: { featureId: 'scribe', intent: 'explanation', clarificationRequired: false },
+    });
+  });
+
+  it('uses activeAs explainer without navigating or executing a workflow', async () => {
+    const brain = vi.fn<NavigatorBrainProvider['explain']>(async (input) => ({
+      intent: 'explanation', featureId: input.features[0]?.id, explanation: 'Approved explanation.',
+    }));
+    const mock = await setup({ brain: { explain: brain } });
+    mock.fixture.componentRef.setInput('activeAs', 'explainer');
+    mock.fixture.detectChanges();
+    const started = vi.fn();
+    mock.component.sessionStarted.subscribe(started);
+
+    await mock.explain('Explain AI Scribe', 'demo');
+
+    expect(brain).toHaveBeenCalledWith(expect.objectContaining({ mode: 'guide' }), expect.any(AbortSignal));
+    expect(mock.bridge.navigate).not.toHaveBeenCalled();
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+    expect(started).toHaveBeenCalledWith('explainer');
+  });
+
   it('mounts the library EHR selector with literal true and false attributes', () => {
     TestBed.configureTestingModule({ imports: [LibraryEhrMount] });
     const fixture = TestBed.createComponent(LibraryEhrMount);
@@ -403,6 +448,31 @@ describe('Auto Navigator public integration', () => {
     expect(root.querySelector('.anv-feedback')?.textContent).toContain('Encounter Modules - Examination');
   });
 
+  it('uses a GPT-resolved manual location when the typed feature name is misspelled', async () => {
+    let workspace: HTMLElement | null = null;
+    const manual = { id: 'manual', name: 'User Manual', description: 'Host product guidance.' };
+    const { explain, region } = await setup({
+      catalogue: { ...catalogue, features: [manual], modules: [], manualKnowledge: true },
+      display: { manualNavigationRoot: () => workspace, navigateNamedTabs: true },
+      brain: { explain: async () => ({
+        intent: 'location', featureId: manual.id, manualGrounded: true,
+        manualPath: ['AI Scribe'], explanation: 'AI Scribe is in the clinical tools area.',
+      }) },
+    });
+    workspace = region;
+    region.innerHTML = `<div role="tablist">
+      <button type="button" role="tab" aria-selected="false" aria-controls="scribe-panel">AI Scribe</button>
+    </div><section id="scribe-panel" role="tabpanel" hidden>AI Scribe</section>`;
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    const tab = region.querySelector('button')!;
+    tab.addEventListener('click', () => {
+      tab.setAttribute('aria-selected', 'true');
+      region.querySelector<HTMLElement>('#scribe-panel')!.hidden = false;
+    });
+    await explain('where is ai scrib', 'guide');
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+  });
+
   it.each([
     [404, 'Navigator service is not connected to this app URL'],
     [200, 'Navigator service is not connected to this app URL'],
@@ -490,6 +560,23 @@ describe('Auto Navigator public integration', () => {
     const { bridge, component, runWorkflow, voice } = await setup({ brain: { explain: brain } });
     await runWorkflow('demo');
     expect(component.notice()).toContain('OpenAI rejected the Navigator API key');
+    expect(bridge.navigate).not.toHaveBeenCalled();
+    expect(bridge.execute).not.toHaveBeenCalled();
+    expect(voice).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['NAVIGATOR_BUDGET_EXCEEDED', 'reached its AI usage budget'],
+    ['NAVIGATOR_RATE_LIMIT', 'too many requests'],
+    ['NAVIGATOR_PROVIDER_TIMEOUT', 'took too long to respond'],
+    ['NAVIGATOR_PROVIDER_NETWORK', 'could not be reached'],
+    ['NAVIGATOR_PROVIDER_INTERRUPTED', 'interrupted before it completed'],
+  ])('stops safely and reports provider failure %s', async (code, message) => {
+    const brain = vi.fn<NavigatorBrainProvider['explain']>().mockRejectedValue({ code });
+    const { bridge, component, explain, voice } = await setup({ brain: { explain: brain } });
+    await explain('Where is AI Scribe?', 'guide');
+    expect(component.notice()).toContain(message);
+    expect(component.session()).toBeNull();
     expect(bridge.navigate).not.toHaveBeenCalled();
     expect(bridge.execute).not.toHaveBeenCalled();
     expect(voice).not.toHaveBeenCalled();

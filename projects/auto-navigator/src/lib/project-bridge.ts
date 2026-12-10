@@ -1,4 +1,5 @@
-import type { NavigatorConfig, NavigatorFeature, NavigatorHostBridge, NavigatorKnowledge } from './contracts';
+import type { NavigatorConfig, NavigatorFeature, NavigatorFeatureKind, NavigatorFeatureStatus,
+  NavigatorHostBridge, NavigatorKnowledge, NavigatorKnowledgeRelationship, NavigatorKnowledgeSourceKind } from './contracts';
 import { createNavigatorHttpProviders, navigatorApiPath } from './http-providers';
 import { safeText } from './policy';
 
@@ -124,6 +125,12 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
 
   const features = new Map<string, NavigatorFeature>();
   const rawRelated = new Map<string, unknown>();
+  const rawParents = new Map<string, unknown>();
+  const rawChildren = new Map<string, unknown>();
+  const featureKinds = new Set(['module', 'submodule', 'feature', 'side-menu', 'button', 'link', 'tab',
+    'accordion', 'dropdown', 'menu', 'input', 'form', 'settings', 'dialog', 'workflow']);
+  const featureStates = new Set(['discovered', 'indexed', 'unavailable']);
+  const sourceKinds = new Set(['catalogue', 'control-api', 'manual', 'angular-metadata', 'documentation', 'host']);
   for (const value of rawFeatures) {
     const item = object(value);
     const id = readId(item?.['id']);
@@ -132,6 +139,19 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
     // The server must resolve permissions before returning its index.
     if (!item || !id || !name || !description || item['permission'] != null) continue;
     if (features.has(id)) throw new Error(invalidKnowledge);
+    const documentation = Array.isArray(item['documentation']) ? item['documentation'].slice(0, 24).flatMap((value) => {
+      const reference = object(value);
+      const referenceId = readId(reference?.['id']);
+      const title = safeText(reference?.['title'], 140);
+      const section = safeText(reference?.['section'], 140);
+      const source = reference?.['source'];
+      return referenceId && title ? [{ id: referenceId, title, section,
+        ...(typeof source === 'string' && sourceKinds.has(source) ? { source: source as NavigatorKnowledgeSourceKind } : {}) }] : [];
+    }) : undefined;
+    const kind = item['kind'];
+    const status = item['status'];
+    const sources = Array.isArray(item['sources']) ? item['sources'].filter((source): source is NavigatorKnowledgeSourceKind =>
+      typeof source === 'string' && sourceKinds.has(source)).slice(0, 6) : undefined;
     features.set(id, {
       id,
       name,
@@ -139,8 +159,14 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
       keywords: textList(item['keywords'], 120, 12),
       options: textList(item['options'], 180, 8),
       limitations: textList(item['limitations'], 180, 8),
+      ...(documentation?.length ? { documentation } : {}),
+      ...(typeof kind === 'string' && featureKinds.has(kind) ? { kind: kind as NavigatorFeatureKind } : {}),
+      ...(typeof status === 'string' && featureStates.has(status) ? { status: status as NavigatorFeatureStatus } : {}),
+      ...(sources?.length ? { sources } : {}),
     });
     rawRelated.set(id, item['relatedFeatureIds']);
+    rawParents.set(id, item['parentFeatureIds']);
+    rawChildren.set(id, item['childFeatureIds']);
   }
 
   const known = new Set(features.keys());
@@ -149,6 +175,10 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
       .filter((other) => other !== id)
       .slice(0, 12);
     if (related.length) feature.relatedFeatureIds = related;
+    const parents = featureIds(rawParents.get(id), known).filter((other) => other !== id).slice(0, 20);
+    const children = featureIds(rawChildren.get(id), known).filter((other) => other !== id).slice(0, 40);
+    if (parents.length) feature.parentFeatureIds = parents;
+    if (children.length) feature.childFeatureIds = children;
   }
 
   const modules: NavigatorKnowledge['modules'][number][] = [];
@@ -163,7 +193,31 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
     moduleIds.add(id);
     modules.push({ id, name, featureIds: ids });
   }
+  const relationships = Array.isArray(knowledge?.['relationships']) ? knowledge['relationships'].slice(0, maxEntries)
+    .flatMap((value) => {
+      const item = object(value);
+      const fromFeatureId = readId(item?.['fromFeatureId']);
+      const toFeatureId = readId(item?.['toFeatureId']);
+      const type = item?.['type'];
+      return fromFeatureId && toFeatureId && fromFeatureId !== toFeatureId && known.has(fromFeatureId) &&
+        known.has(toFeatureId) && typeof type === 'string' && ['parent', 'child', 'related', 'prerequisite'].includes(type)
+        ? [{ fromFeatureId, toFeatureId, type: type as NavigatorKnowledgeRelationship['type'] }] : [];
+    }) : undefined;
+  const rawIndex = object(knowledge?.['index']);
+  const rawSourceRevisions = object(rawIndex?.['sourceRevisions']);
+  const indexRevision = safeText(rawIndex?.['revision'], 160);
+  const counts = ['discovered', 'indexed', 'verified', 'restricted', 'unavailable'] as const;
+  const index = indexRevision && rawSourceRevisions && counts.every((key) =>
+    Number.isSafeInteger(rawIndex?.[key]) && Number(rawIndex?.[key]) >= 0) ? {
+      revision: indexRevision,
+      sourceRevisions: Object.fromEntries(Object.entries(rawSourceRevisions).slice(0, 12).flatMap(([key, value]) =>
+        identifier.test(key) && safeText(value, 160) ? [[key, safeText(value, 160)!]] : [])),
+      discovered: Number(rawIndex!['discovered']), indexed: Number(rawIndex!['indexed']),
+      verified: Number(rawIndex!['verified']), restricted: Number(rawIndex!['restricted']),
+      unavailable: Number(rawIndex!['unavailable']),
+    } : undefined;
   return { version, modules, screens: [], controls: [], features: [...features.values()],
+    relationships, index,
     ...(knowledge?.['automaticDemo'] === true ? { automaticDemo: true } : {}),
     ...(knowledge?.['manualKnowledge'] === true ? { manualKnowledge: true } : {}),
   };

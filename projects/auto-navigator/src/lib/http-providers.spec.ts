@@ -45,3 +45,15 @@ it('supports a same-origin endpoint and opt-in multipart transcription', async (
   expect(fetch.mock.calls[0][1].body.get('audio').size).toBe(5);
   expect(() => createNavigatorHttpProviders({ endpoint: '//example.invalid/api' })).toThrow('same-origin');
 });
+
+it.each([
+  'NAVIGATOR_BUDGET_EXCEEDED',
+  'NAVIGATOR_RATE_LIMIT',
+  'NAVIGATOR_PROVIDER_TIMEOUT',
+  'NAVIGATOR_PROVIDER_NETWORK',
+  'NAVIGATOR_PROVIDER_INTERRUPTED',
+])('preserves the backend provider failure code %s', async (code) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code }, { status: 503 })));
+  const { signal } = new AbortController();
+  await expect(createNavigatorHttpProviders().brain.explain(input, signal)).rejects.toMatchObject({ code });
+});

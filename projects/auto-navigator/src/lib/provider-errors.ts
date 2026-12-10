@@ -38,6 +38,12 @@ export function brainErrorMessage(error: unknown): string {
     return 'Navigator has reached its AI usage budget. Contact your administrator.';
   if (code === 'NAVIGATOR_RATE_LIMIT')
     return 'Navigator is receiving too many requests. Try again shortly.';
+  if (code === 'NAVIGATOR_PROVIDER_TIMEOUT')
+    return 'The AI service took too long to respond. The session was stopped safely; try again.';
+  if (code === 'NAVIGATOR_PROVIDER_NETWORK')
+    return 'The AI service could not be reached. Check the backend connection and try again.';
+  if (code === 'NAVIGATOR_PROVIDER_INTERRUPTED')
+    return 'The AI response was interrupted before it completed. No result was applied; try again.';
   if (code === 'NAVIGATOR_MANUAL_UNAVAILABLE')
     return 'The host manual could not be loaded. Check the backend manual configuration and try again.';
   if (code === 'NAVIGATOR_SIGN_IN') return 'Sign in again on this app URL to use Navigator.';

@@ -1,6 +1,6 @@
 {
   "name": "auto-navigator",
-  "version": "0.8.30",
+  "version": "0.9.0",
   "description": "Provider-independent Angular UI for verified product walkthroughs.",
   "private": true,
   "exports": {

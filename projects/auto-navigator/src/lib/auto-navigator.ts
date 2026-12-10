@@ -20,12 +20,14 @@ import {
 import type {
   NavigatorBrainDecision,
   NavigatorBrainRequest,
+  NavigatorActiveMode,
   NavigatorCoverage,
   NavigatorKnowledge,
   NavigatorLocation,
   NavigatorMode,
 } from './contracts';
-import { NAVIGATOR_CONFIG } from './provider';
+import { NAVIGATOR_CONFIG, NAVIGATOR_RUNTIME } from './provider';
+import { navigatorExecutionStrategy } from './infrastructure';
 import { approvedContext, approvedFeatures, brainRequest, registered, safeText, verifiedPresentationDemo, verifiedWorkflow } from './policy';
 import { abortable, bounded } from './runtime';
 import { SessionNarration, type SessionPhase } from './session-narration';
@@ -82,7 +84,11 @@ export class AutoNavigatorComponent implements OnDestroy {
   readonly pauseEnabled = input(true, { alias: 'pause', transform: booleanAttribute });
   readonly stopEnabled = input(true, { alias: 'stop', transform: booleanAttribute });
   readonly screenGuideEnabled = input(true, { alias: 'screenGuide', transform: booleanAttribute });
-  private readonly config = inject(NAVIGATOR_CONFIG, { optional: true });
+  /** Selects one reusable library strategy. Omit it to preserve the legacy config-driven behavior. */
+  readonly activeAs = input<NavigatorActiveMode | undefined>(undefined);
+  private readonly configured = inject(NAVIGATOR_CONFIG, { optional: true });
+  private readonly runtime = inject(NAVIGATOR_RUNTIME, { optional: true });
+  private readonly config = this.runtime?.config ?? this.configured;
   protected readonly liveNavigationOnly = this.config?.liveNavigationOnly === true;
   protected readonly deviceSelectionEnabled = computed(
     () => this.deviceSelectionInput() ?? this.config?.deviceSelection ?? false,
@@ -90,7 +96,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   private readonly document = inject(DOCUMENT);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly host = this.config?.hostBridge;
+  private readonly host = this.runtime?.workflows.host ?? this.config?.hostBridge;
   private readonly preparation = this.host && this.config?.preparation
     ? new NavigatorPreparation(this.host, this.config.preparation,
       (signal) => bounded(signal, (cancel) => this.loadCatalogue(cancel)))
@@ -132,12 +138,14 @@ export class AutoNavigatorComponent implements OnDestroy {
   private pauseWait?: Promise<void>;
   private previousFeature?: string;
   private previousStep?: string;
+  private previousIntent?: NavigatorBrainDecision['intent'];
   private lastRun?: { request: string; mode: NavigatorMode; topics: readonly string[];
     selection?: WorkflowSelection; moduleUnavailable?: readonly string[] };
   private target?: NavigatorLocation;
   private demoTarget?: HTMLElement;
+  protected readonly workflowEnabled = computed(() => this.executionStrategy().allowsWorkflows);
   protected readonly screenGuideAvailable = computed(() =>
-    this.screenGuideEnabled() && !!this.config?.screenGuideRoot);
+    this.screenGuideEnabled() && this.executionStrategy().allowsNavigation && !!this.config?.screenGuideRoot);
   protected readonly screenGuidePending = signal(false);
   protected readonly screenGuideMessage = signal('');
   protected readonly localGuide = signal(false);
@@ -269,6 +277,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       this.close();
       this.previousFeature = undefined;
       this.previousStep = undefined;
+      this.previousIntent = undefined;
       this.lastRun = undefined;
       this.prompt.set('');
       this.available.set(this.host!.isAuthenticated());
@@ -281,6 +290,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       this.lastRun = undefined;
       this.previousFeature = undefined;
       this.previousStep = undefined;
+      this.previousIntent = undefined;
       this.preparation?.reset();
       this.preparation?.start();
       if (wasOpen) this.open();
@@ -431,7 +441,7 @@ export class AutoNavigatorComponent implements OnDestroy {
           const previous = this.narration();
           const knowledge = await bounded(signal, (cancel) => this.loadCatalogue(cancel));
           const input = brainRequest(question, 'guide', config.applicationName, knowledge, host,
-            this.previousFeature, this.previousStep);
+            this.previousFeature, this.previousStep, this.previousIntent);
           const answer = await bounded(signal, (cancel) => brain.explain(input, cancel), 25_000);
           const text = safeText(answer.explanation);
           this.voiceNotice.set('');
@@ -562,8 +572,8 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.requestContext.set(null);
   }
 
-  explain(mode = this.config?.defaultMode || 'guide'): Promise<void> {
-    return this.startRequest(mode);
+  explain(mode?: NavigatorMode): Promise<void> {
+    return this.startRequest(this.executionMode(mode));
   }
 
   protected startWorkflow(
@@ -585,6 +595,12 @@ export class AutoNavigatorComponent implements OnDestroy {
     replayTopics = topics,
     moduleUnavailable?: readonly string[],
   ): Promise<void> {
+    mode = this.executionMode(mode);
+    const strategy = this.executionStrategy(mode);
+    if (selection && !strategy.allowsWorkflows) {
+      this.notice.set('The Explainer strategy does not execute workflows.');
+      return;
+    }
     const host = this.host;
     const config = this.config;
     if (!host || !config || !host.isAuthenticated() || this.session()) return;
@@ -650,12 +666,13 @@ export class AutoNavigatorComponent implements OnDestroy {
       }
       const input = brainRequest(
         request,
-        mode,
+        strategy.transportMode,
         config.applicationName,
         topic ? { ...knowledge, features: [topic] } : knowledge,
         host,
         this.previousFeature,
         this.previousStep,
+        this.previousIntent,
         selection,
       );
       input.applicationDescription = safeText(config.applicationDescription, 600);
@@ -668,7 +685,9 @@ export class AutoNavigatorComponent implements OnDestroy {
         });
         input.context = relevant;
       }
-      const prepared = !selection && !knowledge.manualKnowledge &&
+      const legacyAutomatic = mode === 'guide' && !this.activeAs();
+      const automaticActions = strategy.allowsAutomaticActions || legacyAutomatic;
+      const prepared = automaticActions && !selection && !knowledge.manualKnowledge &&
         (mode === 'demo' || config.presentation?.demoOnExplain || /\b(?:show me|demonstrate|demo|dikhao)\b/i.test(request))
         ? this.preparation?.match(preparedIndex, request, moduleUnavailable && topicId || undefined) : undefined;
       if (moduleUnavailable && !prepared) throw new Error('The requested module workflow changed.');
@@ -718,7 +737,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       const plan = planWalkthrough(
         latest,
         host,
-        selection || prepared
+        !strategy.explanationOnly && (selection || prepared)
           ? decision
           : {
               intent: 'explanation',
@@ -732,7 +751,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         plan.feature.name !== knowledge.features.find(({ id }) => id === prepared.featureId)?.name ||
         !plan.workflow?.steps.every((step) => step.risk === 'read' && step.allowDemo === true)))
         throw new Error('The prepared demo changed.');
-      const presentationDemo = config.presentation?.demoOnExplain
+      const presentationDemo = !strategy.explanationOnly && config.presentation?.demoOnExplain
         ? verifiedPresentationDemo(latest, host, plan.feature) : undefined;
       const explainOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(request);
       const explicitPresentationDemo = !!(
@@ -749,7 +768,7 @@ export class AutoNavigatorComponent implements OnDestroy {
           decision.intent !== 'location' && decision.intent !== 'recommendation'
           ? presentationDemo
           : undefined;
-      const workflow = plan.workflow || automaticDemo;
+      const workflow = strategy.allowsWorkflows ? plan.workflow || automaticDemo : undefined;
       if (automaticDemo || prepared) run.mode = 'demo';
       const wantsManualDemo = mode === 'demo' || /\b(?:demo|demonstrate|show me|walk me through|dikhao)\b/i.test(request) ||
         (!!config.presentation?.demoOnExplain && !/^\s*(?:explain|what|where|tell me)\b/i.test(request));
@@ -765,9 +784,11 @@ export class AutoNavigatorComponent implements OnDestroy {
       const namedDestination = config.navigateNamedTabs && named(decision.manualPath?.at(-1));
       const semanticTabs = config.navigateNamedTabs === true &&
         !host.describeManualNavigationControl && !host.executeManualNavigation;
-      const manualPath = !workflow && !selection && !explainOnly && config.manualNavigationRoot &&
+      const manualPath = strategy.allowsNavigation && !workflow && !selection && !explainOnly && config.manualNavigationRoot &&
         (semanticTabs || (host.describeManualNavigationControl && host.executeManualNavigation))
-        ? decision.manualGrounded && (wantsManualDemo || namedTab || namedDestination) && decision.manualPath?.length
+        ? decision.manualGrounded &&
+          (decision.intent === 'location' || wantsManualDemo || namedTab || namedDestination) &&
+          decision.manualPath?.length
           ? decision.manualPath : namedTab ? [plan.feature.name] : undefined
         : undefined;
       if (manualPath?.length) run.mode = 'demo';
@@ -776,7 +797,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       const modeForFeature = automatic?.modes?.[plan.feature.id] ?? automatic?.modes?.[plan.feature.name] ?? 'combo';
       const authorizedDemo = () => !!automatic && host.isAuthenticated() && automatic.isAuthorized() &&
         this.document.location?.origin === automatic.sandboxOrigin;
-      const discoverDemo = !knowledge.manualKnowledge && !workflow && !selection && featurePresentation?.narration !== false &&
+      const discoverDemo = automaticActions && !knowledge.manualKnowledge && !workflow && !selection && featurePresentation?.narration !== false &&
         !!demoProvider && latest.automaticDemo === true && authorizedDemo() &&
         modeForFeature !== 'explain' && decision.intent !== 'location' &&
         decision.intent !== 'recommendation' && !explainOnly &&
@@ -800,9 +821,10 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (!this.active(run)) return;
       if (this.previousFeature !== plan.feature.id) this.previousStep = undefined;
       this.previousFeature = plan.feature.id;
+      this.previousIntent = decision.intent;
       if (this.callAudio && !this.liveNavigationOnly)
         void this.monitorCallVoice(run, this.callAudio);
-      if (!workflow && !topicId && decision.intent === 'location' && config.navigateOnLocation) {
+      if (strategy.allowsNavigation && !workflow && !topicId && decision.intent === 'location' && config.navigateOnLocation) {
         await this.showLocation(run, plan.feature.id, plan.feature.location);
       }
       const opening = lines && safeText(`${lines.intro}\n\n${plan.explanation}`);
@@ -996,7 +1018,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     }
     const run: Run = {
       id: 'screen-guide-' + ++this.sequence,
-      mode: 'guide',
+      mode: this.executionMode('guide'),
       controller: new AbortController(),
       started: true,
       local: true,
@@ -1009,7 +1031,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.phase.set('waiting');
     this.attachSessionEvents(run);
     this.advanceScreenGuide();
-    this.sessionStarted.emit('guide');
+    this.sessionStarted.emit(run.mode);
   }
 
   protected advanceScreenGuide(): void {
@@ -1345,7 +1367,9 @@ export class AutoNavigatorComponent implements OnDestroy {
   }
 
   private async loadCatalogue(signal: AbortSignal): Promise<NavigatorKnowledge> {
-    const knowledge = await this.host!.loadKnowledge(signal);
+    const knowledge = this.runtime
+      ? await this.runtime.knowledge.load(signal)
+      : await this.host!.loadKnowledge(signal);
     const flags = this.config?.features;
     if (!flags) return knowledge;
     return {
@@ -1354,6 +1378,12 @@ export class AutoNavigatorComponent implements OnDestroy {
         ({ id }) => Object.hasOwn(flags, id) && flags[id] === true,
       ),
     };
+  }
+  private executionMode(requested?: NavigatorMode): NavigatorMode {
+    return this.activeAs() ?? requested ?? this.config?.defaultMode ?? 'guide';
+  }
+  private executionStrategy(mode = this.executionMode()): ReturnType<typeof navigatorExecutionStrategy> {
+    return this.runtime?.strategy(mode) ?? navigatorExecutionStrategy(mode, this.config?.strategies);
   }
   private color(value?: string): string | null {
     return value && /^#[\da-f]{6}$/i.test(value) ? value : null;

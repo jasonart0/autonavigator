@@ -46,6 +46,8 @@ export function createNavigatorHttpProviders(
     const error = new Error('The host Navigator service is unavailable.');
     if (code === 'NAVIGATOR_OPENAI_KEY_MISSING' || code === 'NAVIGATOR_OPENAI_KEY_INVALID' ||
         code === 'NAVIGATOR_BUDGET_EXCEEDED' || code === 'NAVIGATOR_RATE_LIMIT' ||
+        code === 'NAVIGATOR_PROVIDER_TIMEOUT' || code === 'NAVIGATOR_PROVIDER_NETWORK' ||
+        code === 'NAVIGATOR_PROVIDER_INTERRUPTED' ||
         code === 'NAVIGATOR_MANUAL_UNAVAILABLE')
       throw Object.assign(error, { code });
     if (route === 'transcribe') {
