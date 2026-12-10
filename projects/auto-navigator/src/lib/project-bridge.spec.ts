@@ -2,6 +2,7 @@ import { createNavigatorProjectBridge } from '../public-api';
 
 const projectIndex = {
   version: '1',
+  automaticTest: true,
   modules: [{ id: 'area', name: 'Documentation', featureIds: ['notes', 'editor', 'restricted'] }],
   screens: [{ id: 'screen', name: 'Private screen' }],
   controls: [{ id: 'confirm', screenId: 'screen', label: 'Delete' }],
@@ -72,6 +73,7 @@ it('fetches the same-origin index on every request and exposes only explanatory 
   });
   expect(knowledge.relationships).toEqual([{ fromFeatureId: 'notes', toFeatureId: 'editor', type: 'parent' }]);
   expect(knowledge.index).toMatchObject({ revision: 'index-1', indexed: 1, restricted: 1 });
+  expect(knowledge.automaticTest).toBe(true);
   expect(bridge.execute).toBeUndefined();
   expect(bridge.navigate).toBeUndefined();
   expect(bridge.getControl('confirm')).toBeNull();

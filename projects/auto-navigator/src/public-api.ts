@@ -41,6 +41,7 @@ export {
 } from './lib/knowledge-index';
 export {
   NavigatorNavigationEngine,
+  NavigatorReplanRequiredError,
   type NavigatorApplicationState,
   type NavigatorNavigationDriver,
   type NavigatorNavigationEngineOptions,
@@ -51,6 +52,29 @@ export {
   type NavigatorNavigationResult,
   type NavigatorPlannedAction,
 } from './lib/navigation-engine';
+export {
+  NavigatorAutomatedTestingEngine,
+  inferNavigatorTestLevel,
+  type NavigatorAutomatedTestCase,
+  type NavigatorAutomatedTestPlan,
+  type NavigatorAutomatedTestReport,
+  type NavigatorAutomatedTestRequest,
+  type NavigatorAutomatedTestResult,
+  type NavigatorAutomatedTestingOptions,
+  type NavigatorTestEvidence,
+} from './lib/automated-testing';
+export {
+  NavigatorQaHistory,
+  createNavigatorQaReport,
+  formatNavigatorQaReport,
+  type NavigatorQaFailure,
+  type NavigatorQaHistorySnapshot,
+  type NavigatorQaPersistence,
+  type NavigatorQaReport,
+  type NavigatorQaReportFormat,
+  type NavigatorQaReportScope,
+} from './lib/qa-reporting';
+export { AUTO_NAVIGATOR_VERSION } from './lib/version';
 export {
   classifyNavigatorPrompt,
   navigatorIntent,

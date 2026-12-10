@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased — Sprint 7
+
+- Add sanitized copy-ready Markdown/plain-text QA reports, failed-case diagnostics, coverage, and detailed evidence.
+- Add Test-to-Demo, Test-to-Explainer, failed-test rerun, and complete-workflow rerun continuation after host-state revalidation.
+- Track every synthetic record by exact Navigator-owned ID, session, run, feature, verification, lifecycle, and cleanup status.
+- Require exact record IDs for cleanup acknowledgement; never clean an unidentified record or an unauthorized environment.
+- Add bounded report and ownership history through an optional host-authorized persistence bridge.
+
+## Unreleased — Sprint 6
+
+- Add autonomous Level 1 control, Level 2 workflow, and Level 3 end-to-end testing.
+- Add public test plans, evidence, reports, statuses, synthetic fixture hooks, backend verification, and cleanup.
+- Restrict automated Test execution to an exact authorized origin, synthetic account, and host knowledge flag.
+- Verify registered visibility/enabled state, permissions, completion revisions, expected SPA state, and optional backend results.
+- Report unregistered test coverage as `NOT VERIFIED` and never treat action execution alone as `PASS`.
+
+## Unreleased — Sprint 5
+
+- Complete public `activeAs="demo"` dynamic workflow execution for typed usage requests.
+- Make `activeAs="explainer"` a verified, strictly user-driven workflow guide with no automatic actions.
+- Add Demo cursor ownership, virtual-cursor highlighting, and immediate Stop cleanup coverage.
+- Add Explainer state monitoring, live target refresh, unexpected-navigation replanning, and stale-listener cancellation.
+- Enrich Demo and Explainer narration with approved benefits, options, and expected outcomes while keeping location answers concise.
+
+## Unreleased — Sprint 4
+
+- Integrate the reusable navigation engine with the actual Demo and Test walkthrough executor.
+- Add registered state expectations, alternative controls/workflows, graph-based path selection, and current-state resume.
+- Verify host completion plus the declared SPA state or next registered control after every action.
+- Add asynchronous render polling, permission revalidation, bounded retries/replans, loop detection, and progress events.
+- Keep navigation inside the authorized host bridge without selectors, unrestricted DOM scanning, or form-value collection.
+
 ## Unreleased — Sprint 3
 
 - Add the reusable multi-source `NavigatorKnowledgeIndex` and searchable feature relationship graph.

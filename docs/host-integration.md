@@ -86,6 +86,37 @@ time. Subscribe to `coverageChanged` for bridge-verified and remaining steps. En
 `prefetchNarration` to prepare one upcoming verified line with a non-streaming voice provider.
 Streaming providers continue to stream through their host endpoint.
 
+## Authorized synthetic Test mode
+
+Mount the component with `activeAs="test"` only in an isolated demo/test deployment. Autonomous
+execution remains blocked unless authenticated knowledge returns `automaticTest: true` and the
+library config authorizes the exact current origin and a synthetic account:
+
+```ts
+provideAutoNavigator({
+  applicationName: 'Synthetic Host',
+  hostBridge,
+  automatedTesting: {
+    sandboxOrigin: 'https://synthetic.example.test',
+    isAuthorized: () => environment.isIsolatedTest,
+    isSyntheticAccount: () => session.accountKind === 'synthetic',
+    maxLevel: 3,
+    allowMutations: true,
+  },
+});
+```
+
+Register stable controls, workflows, completion signals, expected states, permissions, and optional
+workflow `test` metadata. For record-changing workflows, implement `prepareSyntheticTest` and
+`cleanupSyntheticTest`; Navigator receives only their opaque fixture reference, never raw fixture
+values. Level 3 also requires `verifySyntheticTest`. Recheck the test environment, account, permission,
+run ID, fixture reference, and allowed workflow inside every bridge callback. Production knowledge
+must omit `automaticTest` and production configuration must omit `automatedTesting`.
+
+Subscribe to `testReportChanged` for the complete plan, per-case status and bounded evidence. A control
+without an approved action and completion signal is reported as `NOT VERIFIED`; a resolved click alone
+never produces `PASS`.
+
 ## Single-config EHR integration
 
 Install the package for your Angular version using the commands below. Copy or keep
@@ -795,3 +826,50 @@ limits and billing reconciliation.
 Set `useFunctionTool: true` to receive the same decision as a strict OpenAI function proposal.
 The one permitted function only proposes a decision. The server validates the IDs and the
 Angular host bridge independently verifies authorization before any host action.
+
+## Persist QA history and manage synthetic ownership
+
+Persistence is optional and host-owned. Configure `automatedTesting.history` with authenticated,
+authorized storage. The library writes sanitized report metadata and identifier-only ownership data;
+the host must not add patient identities, clinical notes, credentials, or form values.
+
+```ts
+provideAutoNavigator({
+  // existing configuration
+  automatedTesting: {
+    sandboxOrigin: 'https://synthetic.example.test',
+    isAuthorized: () => qaSession.authorized,
+    isSyntheticAccount: () => qaSession.synthetic,
+    maxLevel: 3,
+    allowMutations: true,
+    history: {
+      read: (signal) => qaHistoryApi.read(signal),
+      write: (snapshot, signal) => qaHistoryApi.write(snapshot, signal),
+    },
+  },
+});
+```
+
+For a mutating workflow, `prepareSyntheticTest` must return an opaque fixture reference plus the exact
+record IDs created for that run. `cleanupSyntheticTest` must delete only `ownedRecordIds` and return
+the exact IDs actually cleaned. A fixture reference alone never authorizes deletion.
+
+```ts
+prepareSyntheticTest: async (request, signal) => {
+  const created = await syntheticFixtureApi.create(request, signal);
+  return {
+    reference: created.reference,
+    records: created.records.map(({ id, createdAt }) => ({ recordId: id, createdAt })),
+  };
+},
+cleanupSyntheticTest: async ({ runId, fixtureReference, ownedRecordIds }, signal) => {
+  const cleanedRecordIds = await syntheticFixtureApi.cleanupExact(
+    { runId, fixtureReference, ownedRecordIds }, signal,
+  );
+  return { verified: cleanedRecordIds.length === ownedRecordIds.length, cleanedRecordIds };
+},
+```
+
+Set `workflow.test.retainSyntheticRecords: true` only for an approved synthetic lifecycle. The library
+records those IDs as retained and does not invoke cleanup. Never implement either hook against
+production records or infer ownership from searches, timestamps, names, or fixture values.

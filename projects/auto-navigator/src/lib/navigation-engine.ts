@@ -18,6 +18,14 @@ export type NavigatorNavigationPhase =
   'detecting' | 'planning' | 'verifying' | 'executing' | 'waiting' |
   'recovering' | 'replanning' | 'completed' | 'blocked';
 
+/** Signals that registered SPA state advanced outside the currently awaited action. */
+export class NavigatorReplanRequiredError extends Error {
+  constructor(message = 'The registered application state changed.') {
+    super(message);
+    this.name = 'NavigatorReplanRequiredError';
+  }
+}
+
 export interface NavigatorApplicationState {
   screenId?: string;
   focusedControlId?: string;
@@ -46,6 +54,8 @@ export interface NavigatorNavigationPlan {
   actions: readonly NavigatorPlannedAction[];
   observedStepIds: readonly string[];
   alternativeWorkflowIds: readonly string[];
+  /** Shortest approved feature-relationship path from the current registered feature to the goal. */
+  relationshipPathIds: readonly string[];
   initialState: NavigatorApplicationState;
 }
 
@@ -89,6 +99,8 @@ export interface NavigatorNavigationEngineOptions {
   maxActions?: number;
   transitionTimeoutMs?: number;
   pollIntervalMs?: number;
+  /** Supplied only by the automated QA engine after synthetic-environment authorization. */
+  automaticTest?: { isAuthorized(): boolean; allowMutations: boolean };
   onProgress?(progress: NavigatorNavigationProgress): void;
 }
 
@@ -154,6 +166,7 @@ export class NavigatorNavigationEngine {
     signal.throwIfAborted();
     const feature = approvedFeatures(knowledge, this.options.host).find(({ id }) => id === featureId);
     if (!feature) throw new Error('The requested feature is not available.');
+    this.validatePrerequisites(knowledge, feature);
     const requested = verifiedWorkflow(knowledge, this.options.host, feature, workflowId);
     if (!requested) throw new Error('The requested workflow is not available.');
     const candidateIds = [requested.id, ...(requested.alternativeWorkflowIds || [])];
@@ -175,6 +188,7 @@ export class NavigatorNavigationEngine {
       actions,
       observedStepIds,
       alternativeWorkflowIds: candidates.filter(({ id }) => id !== selected.workflow.id).map(({ id }) => id),
+      relationshipPathIds: this.relationshipPath(knowledge, state, feature.id),
       initialState: state,
     };
   }
@@ -189,9 +203,12 @@ export class NavigatorNavigationEngine {
       visibleControlIds: [nextStep.controlId],
     } : undefined);
     if (!expected) return this.detectState(signal);
+    const nextControlFallback = !action.expectedState && nextStep;
     return bounded(signal, async (boundedSignal) => {
       let latest = await this.detectState(boundedSignal);
-      while (!matchesState(latest, expected)) {
+      while (!(nextControlFallback
+        ? this.available(nextControlFallback.screenId, nextControlFallback.controlId, latest)
+        : matchesState(latest, expected))) {
         await delay(this.pollIntervalMs, boundedSignal);
         latest = await this.detectState(boundedSignal);
       }
@@ -212,7 +229,7 @@ export class NavigatorNavigationEngine {
     let actionIndex = 0;
     while (actionIndex < plan.actions.length) {
       signal.throwIfAborted();
-      const action = plan.actions[actionIndex];
+      let action = plan.actions[actionIndex];
       const signature = `${plan.initialState.fingerprint}|${action.workflowId}|${action.step.id}|${action.controlId}`;
       const attempt = (attempts.get(signature) || 0) + 1;
       attempts.set(signature, attempt);
@@ -221,8 +238,11 @@ export class NavigatorNavigationEngine {
         this.progress('verifying', action.featureId, action.workflowId, completed,
           plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id);
         const knowledge = await this.options.knowledge(signal);
+        const automaticTest = this.options.mode === 'test' && this.options.automaticTest;
+        if (automaticTest && (knowledge.automaticTest !== true || !automaticTest.isAuthorized()))
+          throw new Error('Autonomous testing is not authorized in this environment.');
         const current = await this.ensureActionState(action, signal);
-        this.resolveAction(knowledge, plan.feature, plan.workflow, action.step, action.stepIndex,
+        action = this.resolveAction(knowledge, plan.feature, plan.workflow, action.step, action.stepIndex,
           current, action.alternativeId);
         const readRevision = this.options.host.readCompletionRevision;
         const waitForCompletion = this.options.host.waitForCompletion;
@@ -239,20 +259,23 @@ export class NavigatorNavigationEngine {
           controlId: action.controlId,
           completionSignal: action.completionSignal,
           previousRevision,
-          confirmed: action.step.risk !== 'read',
+          confirmed: action.step.risk !== 'read' && !automaticTest,
+          executionMode: this.options.mode === 'guide' ? 'test' : this.options.mode,
+          syntheticTest: !!automaticTest,
         };
         this.progress('executing', action.featureId, action.workflowId, completed,
           plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id);
-        if (this.options.mode === 'demo') {
-          if (!action.step.allowDemo || !this.options.host.execute)
+        if (this.options.mode === 'demo' || automaticTest) {
+          if (this.options.mode === 'demo' && !action.step.allowDemo)
             throw new Error('Automatic execution is not approved.');
+          if (automaticTest && action.step.risk !== 'read' && !automaticTest.allowMutations)
+            throw new Error('Synthetic test mutations are not authorized.');
+          if (!this.options.host.execute) throw new Error('Missing execution hook.');
           await bounded(signal, (boundedSignal) =>
             this.options.host.execute!.call(this.options.host, context, boundedSignal));
-        } else if (this.options.mode !== 'explainer') {
+        } else {
           if (!driver.awaitAction) throw new Error('A trusted Test-mode action driver is required.');
           await driver.awaitAction(action, previousRevision, signal);
-        } else {
-          return { plan, completedStepIds: completed, replans };
         }
         this.progress('waiting', action.featureId, action.workflowId, completed,
           plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id);
@@ -268,10 +291,12 @@ export class NavigatorNavigationEngine {
         actionIndex += 1;
       } catch (error) {
         if (signal.aborted) throw error;
+        const replanRequested = error instanceof NavigatorReplanRequiredError;
         const state = await this.detectState(signal);
         const loopCount = (seenStates.get(state.fingerprint) || 0) + 1;
         seenStates.set(state.fingerprint, loopCount);
-        if (!completionAccepted && attempt <= this.maxRetries && loopCount <= this.maxRetries + 1) {
+        if (!replanRequested && !completionAccepted &&
+            attempt <= this.maxRetries && loopCount <= this.maxRetries + 1) {
           this.progress('recovering', action.featureId, action.workflowId, completed,
             plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id,
             errorMessage(error));
@@ -281,7 +306,7 @@ export class NavigatorNavigationEngine {
           this.progress('blocked', action.featureId, action.workflowId, completed,
             plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id,
             'Navigation recovery limit reached.');
-          throw new Error('Navigation recovery limit reached.', { cause: error });
+          throw new Error(`Navigation recovery limit reached: ${errorMessage(error)}`, { cause: error });
         }
         replans += 1;
         this.progress('replanning', action.featureId, action.workflowId, completed,
@@ -305,6 +330,69 @@ export class NavigatorNavigationEngine {
         return index;
     }
     return 0;
+  }
+
+  private validatePrerequisites(knowledge: NavigatorKnowledge, feature: NavigatorFeature): void {
+    const approved = new Set(approvedFeatures(knowledge, this.options.host).map(({ id }) => id));
+    for (const prerequisite of feature.prerequisites || []) {
+      if (prerequisite.permission && !permitted(this.options.host, prerequisite.permission))
+        throw new Error('A required permission is not available.');
+      if (prerequisite.featureId && !approved.has(prerequisite.featureId))
+        throw new Error('A required feature is not available.');
+      if (prerequisite.controlId) {
+        const control = knowledge.controls.find(({ id }) => id === prerequisite.controlId);
+        if (!control || !permitted(this.options.host, control.permission))
+          throw new Error('A required control is not available.');
+      }
+    }
+  }
+
+  private relationshipPath(
+    knowledge: NavigatorKnowledge,
+    state: NavigatorApplicationState,
+    targetId: string,
+  ): readonly string[] {
+    const features = approvedFeatures(knowledge, this.options.host);
+    const allowed = new Set(features.map(({ id }) => id));
+    const starts = features.filter(({ location }) => location && location.screenId === state.screenId &&
+      (state.visibleControlIds.includes(location.controlId) || state.controlStates[location.controlId]?.visible))
+      .map(({ id }) => id);
+    if (!starts.length || starts.includes(targetId)) return [targetId];
+    const graph = new Map<string, Set<string>>();
+    const connect = (from: string, to: string) => {
+      if (!allowed.has(from) || !allowed.has(to)) return;
+      const neighbors = graph.get(from) || new Set<string>();
+      neighbors.add(to);
+      graph.set(from, neighbors);
+    };
+    for (const relationship of knowledge.relationships || []) {
+      connect(relationship.fromFeatureId, relationship.toFeatureId);
+      connect(relationship.toFeatureId, relationship.fromFeatureId);
+    }
+    for (const feature of features) {
+      for (const id of [...(feature.parentFeatureIds || []), ...(feature.childFeatureIds || []),
+        ...(feature.relatedFeatureIds || [])]) {
+        connect(feature.id, id);
+        connect(id, feature.id);
+      }
+      for (const prerequisite of feature.prerequisites || []) {
+        if (prerequisite.featureId) connect(prerequisite.featureId, feature.id);
+      }
+    }
+    const queue = starts.map((id) => [id]);
+    const visited = new Set(starts);
+    while (queue.length) {
+      const path = queue.shift()!;
+      const current = path[path.length - 1];
+      for (const next of graph.get(current) || []) {
+        if (visited.has(next)) continue;
+        const candidate = [...path, next];
+        if (next === targetId) return candidate;
+        visited.add(next);
+        queue.push(candidate);
+      }
+    }
+    return [targetId];
   }
 
   private resolveAction(
@@ -347,10 +435,14 @@ export class NavigatorNavigationEngine {
 
   private available(screenId: string, controlId: string, state: NavigatorApplicationState): boolean {
     if (state.screenId && state.screenId !== screenId) return false;
-    if (state.visibleControlIds.includes(controlId)) return true;
     const controlState = state.controlStates[controlId];
-    if (controlState) return controlState.visible && !controlState.disabled;
-    return !!this.options.host.getControl(controlId);
+    if (controlState?.disabled) return false;
+    const element = this.options.host.getControl(controlId);
+    if (!element) return false;
+    if (element?.matches(':disabled, [aria-disabled="true"]')) return false;
+    if (state.visibleControlIds.includes(controlId)) return true;
+    if (controlState) return controlState.visible;
+    return !!element;
   }
 
   private observedAvailable(screenId: string, controlId: string, state: NavigatorApplicationState): boolean {
@@ -364,6 +456,13 @@ export class NavigatorNavigationEngine {
   ): Promise<NavigatorApplicationState> {
     let state = await this.detectState(signal);
     if (this.available(action.screenId, action.controlId, state)) return state;
+    const controlState = state.controlStates[action.controlId];
+    const element = this.options.host.getControl(action.controlId);
+    if (controlState?.disabled || element?.matches(':disabled, [aria-disabled="true"]'))
+      throw new Error('The registered control is disabled.');
+    // Explainer and legacy interactive Test remain user-driven. Demo and the separately authorized
+    // synthetic QA runner may invoke the host's navigation capability.
+    if (this.options.mode !== 'demo' && !this.options.automaticTest) return state;
     if (state.screenId !== action.screenId) {
       const navigate = this.options.host.navigate;
       if (!navigate) throw new Error('No approved path reaches the required screen.');

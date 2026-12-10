@@ -43,6 +43,12 @@ import { runManualNavigation } from './manual-navigation';
 import { screenGuideSteps, visibleGuideElement, type ScreenGuideStep } from './screen-guide';
 import { observeNavigatorControls } from './control-observation';
 import { NavigatorPreparation } from './preparation';
+import { NavigatorNavigationEngine, type NavigatorNavigationProgress } from './navigation-engine';
+import { NavigatorAutomatedTestingEngine, inferNavigatorTestLevel,
+  type NavigatorAutomatedTestReport } from './automated-testing';
+import { createNavigatorQaReport, formatNavigatorQaReport, NavigatorQaHistory,
+  type NavigatorQaHistorySnapshot, type NavigatorQaReport, type NavigatorQaReportScope } from './qa-reporting';
+import { AUTO_NAVIGATOR_VERSION } from './version';
 
 interface Run {
   id: string;
@@ -54,6 +60,24 @@ interface Run {
   coverage?: NavigatorCoverage;
 }
 type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
+
+function executionExplanation(
+  feature: NavigatorKnowledge['features'][number],
+  explanation: string,
+  intent: NavigatorBrainDecision['intent'],
+  mode: NavigatorActiveMode,
+): string {
+  if (intent === 'location') return explanation;
+  const additions = mode === 'demo' || mode === 'explainer'
+    ? [feature.benefit,
+      feature.options?.length ? `Available options: ${feature.options.join(', ')}.` : undefined,
+      feature.expectedOutcomes?.length
+        ? `Expected results: ${feature.expectedOutcomes.join('; ')}.` : undefined]
+    : [];
+  const normalized = explanation.toLocaleLowerCase();
+  return safeText([explanation, ...additions.filter((item) => item &&
+    !normalized.includes(item.toLocaleLowerCase()))].filter(Boolean).join(' '), 2400) || explanation;
+}
 
 @Component({
   selector: 'auto-navigator, ehr-navigator',
@@ -71,6 +95,10 @@ type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
 })
 export class AutoNavigatorComponent implements OnDestroy {
   readonly coverageChanged = output<NavigatorCoverage>();
+  readonly navigationProgressChanged = output<NavigatorNavigationProgress>();
+  readonly testReportChanged = output<NavigatorAutomatedTestReport>();
+  readonly qaReportChanged = output<NavigatorQaReport>();
+  readonly qaHistoryChanged = output<NavigatorQaHistorySnapshot>();
   readonly recordingEnabled = input(true, { alias: 'recording', transform: booleanAttribute });
   readonly dialogEnabled = input(true, { alias: 'dialog', transform: booleanAttribute });
   readonly voiceEnabled = input(true, { alias: 'voice', transform: booleanAttribute });
@@ -154,6 +182,10 @@ export class AutoNavigatorComponent implements OnDestroy {
   private resumeAfterQuestion = false;
   private frame?: number;
   private sequence = 0;
+  private readonly qaHistory = new NavigatorQaHistory(this.config?.automatedTesting?.history);
+  private testContinuation?: { featureId: string; objective: string; workflowIds: readonly string[];
+    reportReference: string };
+  private pendingTestWorkflowIds?: readonly string[];
 
   readonly session = signal<Run | null>(null);
   readonly prompt = signal('');
@@ -167,6 +199,9 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected readonly offeredWorkflow = signal<(WorkflowSelection & { demo: boolean }) | null>(null);
   protected readonly canReplay = signal(false);
   readonly notice = signal('');
+  readonly qaReport = signal<NavigatorQaReport | null>(null);
+  protected readonly qaDetails = signal(false);
+  protected readonly qaNotice = signal('');
   readonly phase = signal<SessionPhase>('waiting');
   private readonly sessionNarration = new SessionNarration(
     this.document,
@@ -271,6 +306,13 @@ export class AutoNavigatorComponent implements OnDestroy {
       },
     });
     this.available.set(this.host.isAuthenticated());
+    void this.qaHistory.load(this.lifetime.signal).then((history) => {
+      if (this.lifetime.signal.aborted) return;
+      this.qaHistoryChanged.emit(history);
+      this.qaReport.set(history.reports.at(-1) || null);
+    }).catch(() => {
+      if (!this.lifetime.signal.aborted) this.qaNotice.set('Saved QA history could not be loaded.');
+    });
     this.preparation?.start();
     this.unsubscribe = this.host.onAccessChanged?.(() => {
       this.screenRecording.reset();
@@ -598,7 +640,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     mode = this.executionMode(mode);
     const strategy = this.executionStrategy(mode);
     if (selection && !strategy.allowsWorkflows) {
-      this.notice.set('The Explainer strategy does not execute workflows.');
+      this.notice.set('The active Navigator strategy does not support workflows.');
       return;
     }
     const host = this.host;
@@ -686,7 +728,9 @@ export class AutoNavigatorComponent implements OnDestroy {
         input.context = relevant;
       }
       const legacyAutomatic = mode === 'guide' && !this.activeAs();
-      const automaticActions = strategy.allowsAutomaticActions || legacyAutomatic;
+      const autonomousTest = strategy.mode === 'test' && this.activeAs() === 'test';
+      const automaticActions = strategy.mode !== 'explainer' && !autonomousTest &&
+        (strategy.allowsAutomaticActions || legacyAutomatic);
       const prepared = automaticActions && !selection && !knowledge.manualKnowledge &&
         (mode === 'demo' || config.presentation?.demoOnExplain || /\b(?:show me|demonstrate|demo|dikhao)\b/i.test(request))
         ? this.preparation?.match(preparedIndex, request, moduleUnavailable && topicId || undefined) : undefined;
@@ -737,7 +781,8 @@ export class AutoNavigatorComponent implements OnDestroy {
       const plan = planWalkthrough(
         latest,
         host,
-        !strategy.explanationOnly && (selection || prepared)
+        !strategy.explanationOnly && (selection || prepared ||
+          (!!this.activeAs() && strategy.allowsWorkflows && decision.intent === 'workflow'))
           ? decision
           : {
               intent: 'explanation',
@@ -751,7 +796,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         plan.feature.name !== knowledge.features.find(({ id }) => id === prepared.featureId)?.name ||
         !plan.workflow?.steps.every((step) => step.risk === 'read' && step.allowDemo === true)))
         throw new Error('The prepared demo changed.');
-      const presentationDemo = !strategy.explanationOnly && config.presentation?.demoOnExplain
+      const presentationDemo = automaticActions && config.presentation?.demoOnExplain
         ? verifiedPresentationDemo(latest, host, plan.feature) : undefined;
       const explainOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(request);
       const explicitPresentationDemo = !!(
@@ -784,7 +829,8 @@ export class AutoNavigatorComponent implements OnDestroy {
       const namedDestination = config.navigateNamedTabs && named(decision.manualPath?.at(-1));
       const semanticTabs = config.navigateNamedTabs === true &&
         !host.describeManualNavigationControl && !host.executeManualNavigation;
-      const manualPath = strategy.allowsNavigation && !workflow && !selection && !explainOnly && config.manualNavigationRoot &&
+      const manualPath = automaticActions && strategy.allowsNavigation &&
+        !workflow && !selection && !explainOnly && config.manualNavigationRoot &&
         (semanticTabs || (host.describeManualNavigationControl && host.executeManualNavigation))
         ? decision.manualGrounded &&
           (decision.intent === 'location' || wantsManualDemo || namedTab || namedDestination) &&
@@ -811,9 +857,10 @@ export class AutoNavigatorComponent implements OnDestroy {
         this.fail('This workflow contains an action that cannot run in a draft-only demo.', false);
         return;
       }
-      const lines = present
+      const lines = present && decision.intent !== 'location'
         ? presentationLines(config.applicationName, plan.feature, config.presentation, decision.closing)
         : undefined;
+      const explanation = executionExplanation(plan.feature, plan.explanation, decision.intent, strategy.mode);
       run.started = true;
       this.attachSessionEvents(run);
       this.sessionStarted.emit(run.mode);
@@ -825,14 +872,72 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (this.callAudio && !this.liveNavigationOnly)
         void this.monitorCallVoice(run, this.callAudio);
       if (strategy.allowsNavigation && !workflow && !topicId && decision.intent === 'location' && config.navigateOnLocation) {
-        await this.showLocation(run, plan.feature.id, plan.feature.location);
+        await this.showLocation(run, plan.feature.id, plan.feature.location, automaticActions);
       }
-      const opening = lines && safeText(`${lines.intro}\n\n${plan.explanation}`);
+      const opening = lines && safeText(`${lines.intro}\n\n${explanation}`);
       if (!this.liveNavigationOnly && !manualPath?.length && (!discoverDemo || modeForFeature !== 'demo')) {
         if (lines && !opening) await this.say(run, lines.intro, true);
-        await this.say(run, opening || plan.explanation, !workflow && !discoverDemo);
+        await this.say(run, opening || explanation, !workflow && !discoverDemo);
       }
-      if (manualPath?.length) {
+      if (autonomousTest) {
+        const testing = new NavigatorAutomatedTestingEngine({ host,
+          knowledge: async () => this.knowledge(run), environment: config.automatedTesting,
+          origin: this.document.location?.origin || '',
+          onProgress: (current) => {
+            if (this.active(run)) this.navigationProgressChanged.emit(current);
+          },
+          driver: {
+            actionReady: async (action, index, total) => {
+              await this.whenReady(run, () => {
+                this.previousStep = action.step.id;
+                this.setTarget({ screenId: action.screenId, controlId: action.controlId }, true);
+                this.controlled.set(true);
+                this.progress.set(`Test ${index} / ${total}`);
+                this.narration.set(`Testing: ${action.step.instruction}`);
+              });
+              await this.say(run, `Testing: ${action.step.instruction}`, true, undefined, true);
+            },
+            actionCompleted: async () => {
+              await this.whenReady(run, () => {
+                this.controlled.set(false);
+                this.setTarget(undefined);
+                run.observation?.refresh();
+              });
+            },
+          },
+        });
+        const requestedWorkflowIds = this.pendingTestWorkflowIds;
+        this.pendingTestWorkflowIds = undefined;
+        const testPlan = await testing.plan({ runId: run.id, request,
+          featureId: plan.feature.id, workflowId: workflow?.id,
+          workflowIds: requestedWorkflowIds,
+          level: inferNavigatorTestLevel(request) }, run.controller.signal);
+        const report = await testing.execute(testPlan, run.controller.signal);
+        if (!this.active(run)) return;
+        this.controlled.set(false);
+        this.setTarget(undefined);
+        this.testReportChanged.emit(report);
+        const qaReport = createNavigatorQaReport(report, { hostName: config.applicationName,
+          hostVersion: latest.version, libraryVersion: AUTO_NAVIGATOR_VERSION });
+        this.qaReport.set(qaReport);
+        this.qaDetails.set(false);
+        this.testContinuation = { featureId: plan.feature.id, objective: request,
+          workflowIds: [...new Set(testPlan.cases.flatMap(({ workflowId }) => workflowId || []))],
+          reportReference: qaReport.reportReference };
+        this.qaReportChanged.emit(qaReport);
+        try {
+          const history = await this.qaHistory.append(qaReport, run.controller.signal);
+          this.qaHistoryChanged.emit(history);
+        } catch {
+          if (this.active(run)) this.qaNotice.set('The report is available, but authorized history persistence failed.');
+        }
+        const passed = report.summary.PASS;
+        const failed = report.summary.FAIL;
+        const blocked = report.summary.BLOCKED;
+        const unverified = report.summary['NOT VERIFIED'];
+        const summary = `Test ${report.status}. ${passed} passed, ${failed} failed, ${blocked} blocked, and ${unverified} not verified.`;
+        await this.say(run, summary, true);
+      } else if (manualPath?.length) {
         const blocked = await runManualNavigation({ document: this.document, signal: run.controller.signal,
           root: () => config.manualNavigationRoot!(), workspace: () => this.readGuideRoot(),
           authorized: () => this.active(run) && host.isAuthenticated(),
@@ -843,13 +948,14 @@ export class AutoNavigatorComponent implements OnDestroy {
             this.demoTarget = element;
             this.progress.set(String(index));
             this.narration.set(instruction);
+            this.controlled.set(true);
             element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
             this.position();
           },
           say: (text) => this.say(run, text, true, undefined, true),
           refresh: () => run.observation?.refresh(),
         }, manualPath);
-        if (!this.liveNavigationOnly) await this.say(run, plan.explanation, true);
+        if (!this.liveNavigationOnly) await this.say(run, explanation, true);
         else if (!blocked) this.narration.set('The live view is open.');
         if (blocked && this.active(run))
           this.voiceNotice.set(`Live navigation stopped at “${blocked}”. This step needs an available, verified control or manual access.`);
@@ -883,7 +989,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         run.coverage = { featureId: plan.feature.id, workflowId: workflow.id,
           verifiedStepIds: [], remainingStepIds: workflow.steps.map(({ id }) => id), status: 'in-progress' };
         this.coverageChanged.emit(run.coverage);
-        await runWalkthrough(
+        const navigationResult = await runWalkthrough(
           {
             id: run.id,
             mode: run.mode,
@@ -918,12 +1024,26 @@ export class AutoNavigatorComponent implements OnDestroy {
             reportObservationFailure: () =>
               this.voiceNotice.set('The host assistant could not explain the latest result.'),
             refresh: () => run.observation?.refresh(),
+            refreshTarget: (location) => this.setTarget(location, false),
             prefetch: config.prefetchNarration ? (text) => this.sessionNarration.prefetch(text, run.controller.signal) : undefined,
             verified: (id) => {
               const coverage = run.coverage!;
-              run.coverage = { ...coverage, verifiedStepIds: [...coverage.verifiedStepIds, id],
+              run.coverage = { ...coverage,
+                verifiedStepIds: coverage.verifiedStepIds.includes(id)
+                  ? coverage.verifiedStepIds : [...coverage.verifiedStepIds, id],
                 remainingStepIds: coverage.remainingStepIds.filter((stepId) => stepId !== id) };
               if (this.active(run)) this.coverageChanged.emit(run.coverage);
+            },
+            navigationProgress: (progress) => {
+              if (!this.active(run)) return;
+              this.navigationProgressChanged.emit(progress);
+              if (run.coverage?.status === 'in-progress' && progress.workflowId &&
+                  progress.workflowId !== run.coverage.workflowId) {
+                run.coverage = { featureId: progress.featureId, workflowId: progress.workflowId,
+                  verifiedStepIds: [...progress.completedStepIds],
+                  remainingStepIds: [...progress.remainingStepIds], status: 'in-progress' };
+                this.coverageChanged.emit(run.coverage);
+              }
             },
           },
           plan.feature,
@@ -931,7 +1051,8 @@ export class AutoNavigatorComponent implements OnDestroy {
         );
         if (this.active(run) && !run.coverage.remainingStepIds.length) {
           const status = run.mode === 'demo'
-            ? await bounded(run.controller.signal, (signal) => host.fillDemoDraft?.(workflow.id, request ?? '', signal)
+            ? await bounded(run.controller.signal, (signal) => host.fillDemoDraft?.(
+                navigationResult.plan.workflow.id, request ?? '', signal)
                 ?? Promise.resolve(undefined)) : undefined;
           if (status && this.active(run)) this.voiceNotice.set(status);
           this.finishCoverage(run, 'verified');
@@ -940,7 +1061,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (!this.active(run)) return;
       if (!this.liveNavigationOnly && lines && !manualPath?.length) await this.say(run, lines.outro, true);
       if (!this.active(run)) return;
-      if (!this.liveNavigationOnly && lines) this.presentationRecap.set(plan.explanation);
+      if (!this.liveNavigationOnly && lines) this.presentationRecap.set(explanation);
       const options = relatedTopics(latest, host, plan.feature);
       if (!selection && !topicId && decision.intent === 'explanation' &&
           decision.exploreAll && options.module && options.topics.length) {
@@ -1066,6 +1187,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     run: Run,
     featureId: string,
     location?: NavigatorLocation,
+    navigateAutomatically = false,
   ): Promise<void> {
     const host = this.host!;
     if (!location) return;
@@ -1076,7 +1198,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       ) && registered(knowledge, host, location);
     if (!available(await this.knowledge(run))) return;
     const navigate = host.navigate;
-    if (navigate && host.readContext().screenId !== location.screenId) {
+    if (navigateAutomatically && navigate && host.readContext().screenId !== location.screenId) {
       await this.whenReady(run, () => bounded(run.controller.signal, (signal) =>
         navigate.call(host, location.screenId, signal)));
     }
@@ -1275,6 +1397,80 @@ export class AutoNavigatorComponent implements OnDestroy {
   markHelpful(): void {
     this.feedback.set(false);
     this.markedHelpful.emit();
+  }
+
+  protected toggleQaDetails(): void {
+    this.qaDetails.update((value) => !value);
+  }
+
+  protected async copyQaReport(scope: NavigatorQaReportScope): Promise<void> {
+    const report = this.qaReport();
+    const clipboard = this.document.defaultView?.navigator.clipboard;
+    if (!report || !clipboard?.writeText) {
+      this.qaNotice.set('Clipboard access is unavailable. Open detailed results to copy manually.');
+      return;
+    }
+    try {
+      await clipboard.writeText(formatNavigatorQaReport(report, 'markdown', scope));
+      this.qaNotice.set(scope === 'full' ? 'Full report copied.' : scope === 'failed'
+        ? 'Failed cases copied.' : 'Test summary copied.');
+    } catch {
+      this.qaNotice.set('The browser did not allow clipboard access.');
+    }
+  }
+
+  protected continueTestAs(mode: 'demo' | 'explainer'): void {
+    void this.continueFromTest(mode);
+  }
+
+  protected rerunFailedTests(): void {
+    const report = this.qaReport();
+    const ids = report?.failures.flatMap(({ workflowId }) => workflowId || []) || [];
+    if (!ids.length) {
+      this.qaNotice.set('There are no failed workflows to rerun.');
+      return;
+    }
+    void this.continueFromTest('test', [...new Set(ids)]);
+  }
+
+  protected rerunCompleteWorkflow(): void {
+    void this.continueFromTest('test', this.testContinuation?.workflowIds);
+  }
+
+  private async continueFromTest(mode: 'demo' | 'explainer' | 'test', workflowIds?: readonly string[]): Promise<void> {
+    const continuation = this.testContinuation;
+    const host = this.host;
+    if (!continuation || !host?.isAuthenticated() || this.session()) return;
+    if (this.qaReport()?.reportReference !== continuation.reportReference) {
+      this.qaNotice.set('The selected report is no longer the active continuation context.');
+      return;
+    }
+    const controller = new AbortController();
+    try {
+      const knowledge = await host.loadKnowledge(controller.signal);
+      const feature = approvedFeatures(knowledge, host).find(({ id }) => id === continuation.featureId);
+      if (!feature) throw new Error('The original feature is no longer available.');
+      const requested = workflowIds?.length ? workflowIds : continuation.workflowIds;
+      for (const workflowId of requested)
+        if (!verifiedWorkflow(knowledge, host, feature, workflowId))
+          throw new Error('A workflow from the test report is no longer authorized.');
+      await new NavigatorNavigationEngine({ host, knowledge: (signal) => host.loadKnowledge(signal),
+        mode }).detectState(controller.signal);
+      this.qaNotice.set('Host state revalidated.');
+      this.feedback.set(false);
+      this.prompt.set(continuation.objective);
+      if (mode === 'test') {
+        this.pendingTestWorkflowIds = requested;
+        await this.startRequest('test');
+      } else {
+        const workflowId = requested[0];
+        await this.startRequest(mode, workflowId ? { featureId: feature.id, workflowId } : undefined);
+      }
+    } catch (error) {
+      this.pendingTestWorkflowIds = undefined;
+      this.qaNotice.set(safeText(error instanceof Error ? error.message : undefined, 300) ||
+        'The current host state could not be revalidated.');
+    }
   }
 
   stop(): void {

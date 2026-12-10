@@ -308,6 +308,7 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
       }
       return {
         ...source, screens: [...screens.values()],
+        ...(ui.automatedTesting ? { automaticTest: true } : {}),
         controls: [...source.controls, ...allowed.flatMap(({ controls }) => controls)],
         features: [...source.features.filter(({ id }) => !owned.has(id)), ...allowed.map(({ feature }) => feature)],
       };

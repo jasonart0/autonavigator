@@ -30,24 +30,24 @@ export class DemoNavigatorStrategy extends BaseNavigatorStrategy {
   readonly allowsAutomaticActions = true;
 }
 
-/** Answers from authorized knowledge without navigating or executing a workflow. */
+/** Guides a verified workflow while every host action remains with the user. */
 export class ExplainerNavigatorStrategy extends BaseNavigatorStrategy {
   readonly mode = 'explainer' as const;
   readonly transportMode = 'guide' as const;
-  readonly explanationOnly = true;
-  readonly allowsNavigation = false;
-  readonly allowsWorkflows = false;
+  readonly explanationOnly = false;
+  readonly allowsNavigation = true;
+  readonly allowsWorkflows = true;
   readonly allowsAutomaticActions = false;
 }
 
-/** Verifies a workflow interactively while leaving each host action with the user. */
+/** Runs autonomous QA only after the synthetic test environment is explicitly authorized. */
 export class TestNavigatorStrategy extends BaseNavigatorStrategy {
   readonly mode = 'test' as const;
   readonly transportMode = 'guide' as const;
   readonly explanationOnly = false;
   readonly allowsNavigation = true;
   readonly allowsWorkflows = true;
-  readonly allowsAutomaticActions = false;
+  readonly allowsAutomaticActions = true;
 }
 
 const defaults: Readonly<Record<NavigatorActiveMode, NavigatorExecutionStrategy>> = Object.freeze({

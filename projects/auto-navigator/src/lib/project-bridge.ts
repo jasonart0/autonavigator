@@ -219,6 +219,7 @@ function readKnowledge(value: unknown): NavigatorKnowledge {
   return { version, modules, screens: [], controls: [], features: [...features.values()],
     relationships, index,
     ...(knowledge?.['automaticDemo'] === true ? { automaticDemo: true } : {}),
+    ...(knowledge?.['automaticTest'] === true ? { automaticTest: true } : {}),
     ...(knowledge?.['manualKnowledge'] === true ? { manualKnowledge: true } : {}),
   };
 }

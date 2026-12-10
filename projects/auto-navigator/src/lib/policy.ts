@@ -168,6 +168,15 @@ export function verifiedWorkflow(
         (!step.allowDemo || bridge.execute),
     )
   ) {
+    const test = workflow.test;
+    if (test && (
+      (test.level !== undefined && ![1, 2, 3].includes(test.level)) ||
+      (test.syntheticData?.length ?? 0) > 20 ||
+      test.syntheticData?.some((item) => !safeText(item, 180)) ||
+      (test.potentialFailures?.length ?? 0) > 20 ||
+      test.potentialFailures?.some((item) => !safeText(item, 240)) ||
+      (test.backendExpectation !== undefined && !safeText(test.backendExpectation, 500))
+    )) return;
     if (workflow.alternativeWorkflowIds && (
       workflow.alternativeWorkflowIds.length > 8 ||
       new Set(workflow.alternativeWorkflowIds).size !== workflow.alternativeWorkflowIds.length ||

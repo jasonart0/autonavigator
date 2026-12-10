@@ -1,5 +1,4 @@
 import type {
-  NavigatorActionContext,
   NavigatorBrainProvider,
   NavigatorFeature,
   NavigatorHostBridge,
@@ -14,10 +13,10 @@ import {
   approvedFeatures,
   permitted,
   safeText,
-  verifiedPresentationDemo,
-  verifiedWorkflow,
 } from './policy';
 import { bounded, waitForTrustedAction } from './runtime';
+import { NavigatorNavigationEngine, NavigatorReplanRequiredError, type NavigatorNavigationProgress,
+  type NavigatorNavigationResult, type NavigatorPlannedAction } from './navigation-engine';
 
 interface WalkthroughSession {
   id: string;
@@ -39,7 +38,9 @@ interface WalkthroughSession {
   setPhase(phase: 'waiting' | 'thinking'): void;
   reportObservationFailure(): void;
   refresh?(): void;
+  refreshTarget?(location: NavigatorLocation): void;
   verified?(stepId: string): void;
+  navigationProgress?(progress: NavigatorNavigationProgress): void;
   prefetch?(text: string): void;
 }
 
@@ -47,100 +48,134 @@ export async function runWalkthrough(
   session: WalkthroughSession,
   feature: NavigatorFeature,
   workflow: NavigatorWorkflow,
-): Promise<void> {
+): Promise<NavigatorNavigationResult> {
   const { host, signal } = session;
-  const { navigate, execute, readCompletionRevision, waitForCompletion } = host;
-  if (!readCompletionRevision || !waitForCompletion) throw new Error('Missing completion hooks.');
-  const verify = async (step: NavigatorStep) => {
-    const knowledge = await session.knowledge();
-    signal.throwIfAborted();
-    verifyStep(knowledge, host, feature.id, workflow.id, step, session.presentationDemo);
-    return knowledge;
-  };
-  for (const [index, step] of workflow.steps.entries()) {
-    const initial = await verify(step);
-    if (session.mode === 'demo' && index === 0 && navigate && host.readContext().screenId !== step.screenId) {
-      await bounded(signal, (cancel) =>
-        session.whenReady(() => {
-          cancel.throwIfAborted();
-          verifyStep(initial, host, feature.id, workflow.id, step, session.presentationDemo);
-          cancel.throwIfAborted();
-          return navigate.call(host, step.screenId, cancel);
-        }),
-      );
-      await verify(step);
-    }
-    const auto = session.mode === 'demo' && step.allowDemo === true;
-    await session.whenReady(() =>
-      session.presentStep(step, index + 1, workflow.steps.length, auto),
-    );
-    if (step.risk !== 'read' && !(await session.confirm(step.confirmation!))) {
-      signal.throwIfAborted();
-      session.stop();
-      return;
-    }
-    const revision = () => readCompletionRevision.call(host, step.completionSignal);
-    let before: number;
-    if (auto) {
-      const upcoming = workflow.steps[index + 1];
-      const prepare = upcoming?.risk === 'read' && upcoming.allowDemo && upcoming.instruction !== step.instruction
-        ? () => session.prefetch?.(upcoming.instruction) : undefined;
-      await session.say(step.instruction, true, prepare, true);
-      before = revision();
-    } else {
+  const announced = new Set<string>();
+  const completed = new Set<string>();
+  const engine = new NavigatorNavigationEngine({
+    host,
+    knowledge: (cancel) => bounded(cancel, () => session.knowledge()),
+    mode: session.mode,
+    onProgress: session.navigationProgress,
+  });
+  const result = await engine.execute({ sessionId: session.id, featureId: feature.id,
+    workflowId: workflow.id }, signal, {
+    actionReady: async (action, index, total) => {
+      const step = action.step;
+      if (session.presentationDemo && (step.risk !== 'read' || step.allowDemo !== true))
+        throw new Error('The presentation workflow changed.');
+      const auto = session.mode === 'demo' && step.allowDemo === true;
+      await session.whenReady(() => session.presentStep(
+        { ...step, screenId: action.screenId, controlId: action.controlId }, index, total, auto));
+      const key = `${action.workflowId}:${step.id}:${action.controlId}`;
+      if (announced.has(key)) return;
+      announced.add(key);
+      if (step.risk !== 'read' && !(await session.confirm(step.confirmation!))) {
+        signal.throwIfAborted();
+        session.stop();
+        signal.throwIfAborted();
+        throw new Error('The workflow was cancelled.');
+      }
+      if (auto) {
+        const selectedWorkflow = feature.workflows?.find(({ id }) => id === action.workflowId) || workflow;
+        const upcoming = selectedWorkflow.steps[action.stepIndex + 1];
+        const prepare = upcoming?.risk === 'read' && upcoming.allowDemo && upcoming.instruction !== step.instruction
+          ? () => session.prefetch?.(upcoming.instruction) : undefined;
+        await session.say(step.instruction, true, prepare, true);
+      }
+      await session.whenReady(() => session.setPhase('waiting'));
+    },
+    awaitAction: async (action, previousRevision) => {
+      const initial = await session.knowledge();
+      const step = action.step;
+      const location = { screenId: action.screenId, controlId: action.controlId };
+      const attempt = new AbortController();
+      const attemptSignal = AbortSignal.any([signal, attempt.signal]);
       const user = waitForTrustedAction(
         session.document,
         step.guideEvent || 'click',
-        () => session.control(step),
-        revision,
-        () =>
-          session.canAcceptInput() &&
-          permitted(host, feature.permission) &&
-          permitted(host, step.permission),
-        signal,
+        () => session.control(location),
+        () => host.readCompletionRevision?.(action.completionSignal) ?? previousRevision,
+        () => session.canAcceptInput() && permitted(host, feature.permission) &&
+          permitted(host, action.permission),
+        attemptSignal,
       );
-      const screen = host.readContext().screenId !== step.screenId &&
-        safeText(initial.screens.find(({ id }) => id === step.screenId)?.name, 120);
+      const screen = host.readContext().screenId !== action.screenId &&
+        safeText(initial.screens.find(({ id }) => id === action.screenId)?.name, 120);
       const instruction = screen ? `Open ${screen} to continue. ${step.instruction}` : step.instruction;
-      [before] = await Promise.all([user, session.say(instruction, !!screen)]);
+      let waiting = true;
+      const monitor = async () => {
+        const selectedWorkflow = feature.workflows?.find(({ id }) => id === action.workflowId) || workflow;
+        const laterSteps = selectedWorkflow.steps.slice(action.stepIndex + 1);
+        while (waiting && !attemptSignal.aborted) {
+          await monitorDelay(100, attemptSignal);
+          if (!waiting || attemptSignal.aborted) return;
+          await session.whenReady(() => {
+            session.refresh?.();
+            session.refreshTarget?.(location);
+          });
+          const context = host.readContext();
+          const visible = new Set(context.visibleControlIds || []);
+          if (laterSteps.some((later) => context.screenId === later.screenId &&
+              visible.has(later.controlId) && !!host.getControl(later.controlId)))
+            throw new NavigatorReplanRequiredError();
+        }
+      };
+      try {
+        await Promise.all([Promise.race([user, monitor()]), session.say(instruction, !!screen)]);
+      } finally {
+        waiting = false;
+        attempt.abort();
+      }
+    },
+    actionCompleted: async (action) => {
+      await session.whenReady(() => session.clearStep());
+      if (!completed.has(action.step.id)) {
+        completed.add(action.step.id);
+        session.verified?.(action.step.id);
+      }
+      session.refresh?.();
+      await session.whenReady(() => session.setPhase('waiting'));
+      await observeCompletion(session, feature, action);
+    },
+  });
+  for (const id of result.completedStepIds) {
+    if (completed.has(id)) continue;
+    completed.add(id);
+    session.verified?.(id);
+  }
+  await session.say(
+    safeText(result.plan.workflow.expectedResult) || 'The host verified all workflow steps.',
+    true,
+  );
+  return result;
+}
+
+function monitorDelay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
     }
-    const latest = await verify(step);
-    if (!Number.isSafeInteger(before) || before < 0 || (auto && !session.control(step)))
-      throw new Error('The control changed.');
-    const action: NavigatorActionContext = {
-      sessionId: session.id,
-      featureId: feature.id,
-      workflowId: workflow.id,
-      stepId: step.id,
-      controlId: step.controlId,
-      completionSignal: step.completionSignal,
-      previousRevision: before,
-      confirmed: step.risk !== 'read',
-    };
-    await session.whenReady(() => session.setPhase('waiting'));
-    if (auto) {
-      if (!execute) throw new Error('Missing execution hook.');
-      await bounded(signal, (cancel) =>
-        session.whenReady(() => {
-          cancel.throwIfAborted();
-          verifyStep(latest, host, feature.id, workflow.id, step, session.presentationDemo);
-          if (!session.control(step)) throw new Error('The control changed.');
-          cancel.throwIfAborted();
-          return execute.call(host, action, cancel);
-        }),
-      );
+    const timer = setTimeout(done, ms);
+    function done() {
+      signal.removeEventListener('abort', cancel);
+      resolve();
     }
-    const result = await bounded(signal, (cancel) => waitForCompletion.call(host, action, cancel));
-    if (
-      result?.signal !== step.completionSignal ||
-      !Number.isSafeInteger(result.revision) ||
-      result.revision <= before
-    ) {
-      throw new Error('The host did not confirm the result.');
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
     }
-    await session.whenReady(() => session.clearStep());
-    session.verified?.(step.id);
-    session.refresh?.();
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+}
+
+async function observeCompletion(
+  session: WalkthroughSession,
+  feature: NavigatorFeature,
+  action: NavigatorPlannedAction,
+): Promise<void> {
+  const { host, signal } = session;
     const brain = session.brain;
     const observe = brain?.observe;
     if (observe) {
@@ -154,9 +189,9 @@ export async function runWalkthrough(
             brain,
             {
               featureId: feature.id,
-              workflowId: workflow.id,
-              completedStepId: step.id,
-              completionSignal: result.signal,
+              workflowId: action.workflowId,
+              completedStepId: action.step.id,
+              completionSignal: action.completionSignal,
               context: approvedContext(latest, host),
             },
             signal,
@@ -168,40 +203,4 @@ export async function runWalkthrough(
         await session.whenReady(() => session.reportObservationFailure());
       }
     }
-  }
-  await session.say(
-    safeText(workflow.expectedResult) || 'The host verified all workflow steps.',
-    true,
-  );
-}
-
-function verifyStep(
-  knowledge: NavigatorKnowledge,
-  host: NavigatorHostBridge,
-  featureId: string,
-  workflowId: string,
-  step: NavigatorStep,
-  presentationDemo?: boolean,
-): void {
-  const feature = approvedFeatures(knowledge, host).find((item) => item.id === featureId);
-  const workflow =
-    feature &&
-    (presentationDemo
-      ? verifiedPresentationDemo(knowledge, host, feature)
-      : verifiedWorkflow(knowledge, host, feature, workflowId));
-  const latest =
-    workflow?.id === workflowId ? workflow.steps.find((item) => item.id === step.id) : undefined;
-  if (
-    !latest ||
-    latest.screenId !== step.screenId ||
-    latest.controlId !== step.controlId ||
-    latest.completionSignal !== step.completionSignal ||
-    latest.allowDemo !== step.allowDemo ||
-    latest.risk !== step.risk ||
-    latest.confirmation !== step.confirmation ||
-    latest.instruction !== step.instruction ||
-    latest.permission !== step.permission ||
-    latest.guideEvent !== step.guideEvent
-  )
-    throw new Error('The workflow changed.');
 }

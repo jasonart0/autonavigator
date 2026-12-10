@@ -97,7 +97,14 @@ function safeFeature(feature: NavigatorFeature, kind: NavigatorKnowledgeSourceKi
   if (executableSources.has(kind)) {
     metadata.location = feature.location && { ...feature.location };
     metadata.workflows = feature.workflows?.map((workflow) => ({ ...workflow,
-      steps: workflow.steps.map((step) => ({ ...step })) }));
+      steps: workflow.steps.map((step) => ({ ...step })),
+      test: workflow.test && {
+        level: workflow.test.level,
+        syntheticData: workflow.test.syntheticData?.flatMap((value) => safeText(value, 180) ?? []).slice(0, 20),
+        potentialFailures: workflow.test.potentialFailures?.flatMap((value) => safeText(value, 240) ?? []).slice(0, 20),
+        backendExpectation: safeText(workflow.test.backendExpectation, 500),
+      },
+    }));
     metadata.authorizedActions = feature.authorizedActions;
     metadata.presentation = feature.presentation && { ...feature.presentation };
   }

@@ -29,11 +29,11 @@ describe('reusable Navigator architecture', () => {
       mode: 'demo', transportMode: 'demo', allowsAutomaticActions: true,
     });
     expect(navigatorExecutionStrategy('explainer')).toMatchObject({
-      mode: 'explainer', transportMode: 'guide', explanationOnly: true,
-      allowsNavigation: false, allowsWorkflows: false,
+      mode: 'explainer', transportMode: 'guide', explanationOnly: false,
+      allowsNavigation: true, allowsWorkflows: true, allowsAutomaticActions: false,
     });
     expect(navigatorExecutionStrategy('test')).toMatchObject({
-      mode: 'test', transportMode: 'guide', allowsAutomaticActions: false,
+      mode: 'test', transportMode: 'guide', allowsAutomaticActions: true,
       allowsNavigation: true, allowsWorkflows: true,
     });
   });

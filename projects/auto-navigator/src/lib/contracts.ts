@@ -19,6 +19,10 @@ export interface NavigatorExecutionStrategy {
 export type NavigatorIntent =
   'location' | 'workflow' | 'recommendation' | 'explanation' | 'clarification' | 'unsupported';
 export type NavigatorActionRisk = 'read' | 'record' | 'save' | 'submit' | 'send' | 'modify';
+export type NavigatorTestLevel = 1 | 2 | 3;
+export type NavigatorTestStatus = 'PASS' | 'FAIL' | 'SKIPPED' | 'BLOCKED' | 'NOT VERIFIED';
+export type NavigatorSyntheticLifecycleStatus =
+  'ACTIVE' | 'RETAINED' | 'CLEANUP PENDING' | 'CLEANED' | 'CLEANUP FAILED';
 export type NavigatorFeatureStatus = 'discovered' | 'indexed' | 'verified' | 'restricted' | 'unavailable';
 export type NavigatorFeatureKind =
   'module' | 'submodule' | 'feature' | 'side-menu' | 'button' | 'link' | 'tab' | 'accordion' |
@@ -93,6 +97,15 @@ export interface NavigatorWorkflow {
   expectedResult?: string;
   /** Other approved workflows that can reach the same outcome. */
   alternativeWorkflowIds?: readonly string[];
+  /** Host-approved automated test metadata. Values are fixture descriptions, never real data. */
+  test?: {
+    level?: NavigatorTestLevel;
+    syntheticData?: readonly string[];
+    potentialFailures?: readonly string[];
+    backendExpectation?: string;
+    /** Keep positively identified synthetic records for an authorized later test. */
+    retainSyntheticRecords?: boolean;
+  };
 }
 
 /** Host-authored speech. Use {applicationName} and {featureName} for labels. */
@@ -135,6 +148,8 @@ export interface NavigatorKnowledge {
   version: string;
   /** The authenticated backend has authorized its isolated demo environment. */
   automaticDemo?: boolean;
+  /** The authenticated host explicitly identifies this deployment as synthetic-test capable. */
+  automaticTest?: boolean;
   manualKnowledge?: boolean;
   modules: readonly NavigatorModule[];
   screens: readonly NavigatorScreen[];
@@ -311,11 +326,55 @@ export interface NavigatorActionContext {
   completionSignal: string;
   previousRevision: number;
   confirmed: boolean;
+  executionMode?: NavigatorActiveMode;
+  syntheticTest?: boolean;
 }
 
 export interface NavigatorCompletion {
   signal: string;
   revision: number;
+}
+
+export interface NavigatorSyntheticTestRequest {
+  runId: string;
+  featureId: string;
+  workflowId: string;
+  requirements: readonly string[];
+}
+
+export interface NavigatorSyntheticTestFixture {
+  /** Opaque host-owned reference. It must not contain patient or credential data. */
+  reference: string;
+  /** Exact identifiers created for this run. Raw record values must never be returned. */
+  records: readonly { recordId: string; createdAt?: string }[];
+}
+
+export interface NavigatorOwnedTestRecord {
+  recordId: string;
+  sessionId: string;
+  testRunId: string;
+  featureId: string;
+  creationTimestamp: string;
+  verificationStatus: NavigatorTestStatus;
+  lifecycleStatus: NavigatorSyntheticLifecycleStatus;
+  cleanupStatus: NavigatorTestStatus;
+}
+
+export interface NavigatorTestVerificationRequest {
+  runId: string;
+  featureId: string;
+  workflowId: string;
+  completionSignals: readonly string[];
+  expectation?: string;
+  fixtureReference?: string;
+}
+
+export interface NavigatorTestVerification {
+  verified: boolean;
+  evidenceId?: string;
+  message?: string;
+  /** Exact positively identified records affected by cleanup. */
+  cleanedRecordIds?: readonly string[];
 }
 
 /** Authentication and data-minimization boundary implemented by the consuming host. */
@@ -357,6 +416,21 @@ export interface NavigatorHostWorkflowBridge {
   ): Promise<NavigatorCompletion | null>;
   /** Fill a verified demo draft in-place without submitting it. Request values stay local. */
   fillDemoDraft?(workflowId: string, request: string, signal: AbortSignal): Promise<string | undefined>;
+  /** Create host-owned synthetic fixtures. Raw fixture values never enter Navigator. */
+  prepareSyntheticTest?(
+    request: NavigatorSyntheticTestRequest,
+    signal: AbortSignal,
+  ): Promise<NavigatorSyntheticTestFixture>;
+  /** Level 3 verification through an authorized backend integration. */
+  verifySyntheticTest?(
+    request: NavigatorTestVerificationRequest,
+    signal: AbortSignal,
+  ): Promise<NavigatorTestVerification>;
+  /** Remove only the exact Navigator-owned records supplied by the library. */
+  cleanupSyntheticTest?(
+    request: { runId: string; fixtureReference: string; ownedRecordIds: readonly string[] },
+    signal: AbortSignal,
+  ): Promise<NavigatorTestVerification>;
   cancel?(sessionId: string): void;
 }
 
@@ -430,6 +504,19 @@ export interface NavigatorConfig {
     sandboxOrigin: string;
     isAuthorized(): boolean;
     modes?: Readonly<Record<string, 'demo' | 'explain' | 'combo'>>;
+  };
+  /** Autonomous QA is restricted to this exact synthetic environment. */
+  automatedTesting?: {
+    sandboxOrigin: string;
+    isAuthorized(): boolean;
+    isSyntheticAccount(): boolean;
+    maxLevel?: NavigatorTestLevel;
+    allowMutations?: boolean;
+    /** Authorized persistence boundary. The library stores sanitized reports and identifier-only ownership data. */
+    history?: {
+      read(signal: AbortSignal): Promise<unknown>;
+      write(snapshot: unknown, signal: AbortSignal): Promise<void>;
+    };
   };
   hostBridge: NavigatorHostBridge;
   providers?: {

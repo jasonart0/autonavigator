@@ -11,9 +11,11 @@ The public `NavigatorMode` supports three reusable strategies:
 
 - `demo` runs only host-approved demo workflows and automatic actions. Existing permission,
   risk, confirmation, origin, and completion checks still apply.
-- `explainer` uses approved knowledge but does not navigate or execute workflows.
-- `test` walks through and verifies an approved workflow while leaving host actions with the
-  user.
+- `explainer` guides verified workflows, highlights registered controls, waits for trusted user
+  actions, and verifies each resulting state. It never executes or automatically navigates controls.
+- `test` acts as autonomous QA only when the exact origin, synthetic account, host knowledge,
+  level, permissions, mutation policy, and fixture lifecycle are explicitly authorized. Otherwise
+  it reports `BLOCKED` without executing an action.
 
 The component accepts the strategy directly:
 
@@ -80,3 +82,47 @@ registered Angular metadata, and permission sources into a searchable feature gr
 host, and control-API sources may contribute executable metadata. Static source and documentation
 sources remain explanation-only. See [Sprint 3](sprint-3-automatic-discovery.md) for lifecycle states,
 refresh rules, SPA support, and security boundaries.
+
+## Dynamic workflow planning and navigation
+
+`NavigatorNavigationEngine` converts verified workflows into registered state transitions. It
+detects the current SPA state through `readContext` and optional boolean-only `readControlState`,
+selects a permitted path, resumes from an already observed workflow state, and can use only
+host-authored alternative controls or workflows.
+
+Demo and authorized synthetic Test actions execute through `NavigatorHostWorkflowBridge.execute`.
+Explainer actions remain user-driven and are accepted only from the exact registered control.
+A completion revision alone is insufficient:
+the engine waits for the declared `expectedState`, or for the next registered workflow control, before
+advancing. Failed transitions use bounded retry/replan limits and state fingerprints to prevent loops.
+`navigationProgressChanged` exposes planning, verification, execution, waiting, recovery, replanning,
+completion, and blocked progress without exposing application values. See
+[Sprint 4](sprint-4-dynamic-navigation.md).
+
+## Automated testing
+
+`NavigatorAutomatedTestingEngine` creates Level 1 control, Level 2 workflow, and Level 3 end-to-end
+plans from approved features, modules, controls, workflows, test metadata, and current registered
+state. It records state/completion evidence and reports `PASS`, `FAIL`, `SKIPPED`, `BLOCKED`, or
+`NOT VERIFIED`. Level 3 additionally requires an authorized backend verification result.
+
+Autonomous execution requires `automaticTest: true` in authenticated knowledge and a matching
+`automatedTesting` config for the exact origin and synthetic account. Mutating workflows additionally
+require explicit mutation authorization plus synthetic preparation and cleanup hooks. See
+[Sprint 6](sprint-6-automated-testing.md).
+
+## QA reporting, continuation, and synthetic ownership
+
+`createNavigatorQaReport` converts an automated result into a bounded, sanitized report with run,
+host, module, status, coverage, expected-versus-actual, failed-control, diagnostic, cleanup, and
+identifier-only ownership evidence. `formatNavigatorQaReport` produces Markdown or plain text for
+the full report, failed cases, or summary.
+
+`NavigatorQaHistory` is memory-first and persists only through the host-authorized
+`automatedTesting.history` bridge. It caps history at 100 reports and 1,000 ownership records,
+validates restored data, and never uses browser storage directly.
+
+Synthetic preparation must return exact record IDs. Cleanup receives only those IDs and passes only
+when the host acknowledges the same set. Missing, reused, extra, or unverified IDs cannot authorize
+deletion. Registered retention skips cleanup. Test continuations reload knowledge, permissions, each
+workflow, and the current registered SPA state before starting. See [Sprint 7](sprint-7-qa-reporting.md).

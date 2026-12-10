@@ -90,7 +90,10 @@ export function createNavigatorKnowledgeLoader(options: {
   const load = async (signal: AbortSignal) => {
     signal.throwIfAborted();
     const knowledge = await index.load(signal);
-    return { ...knowledge, version: catalogue?.version ?? knowledge.version };
+    return { ...knowledge, version: catalogue?.version ?? knowledge.version,
+      ...(catalogue?.automaticDemo === true ? { automaticDemo: true } : {}),
+      ...(catalogue?.automaticTest === true ? { automaticTest: true } : {}),
+      ...(catalogue?.manualKnowledge === true ? { manualKnowledge: true } : {}) };
   };
   return Object.assign(load, {
     index,

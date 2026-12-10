@@ -4,7 +4,7 @@ it('reloads registered metadata and reads only routes explicitly registered for 
   let version = '1';
   const load = createNavigatorKnowledgeLoader({
     catalogue: () => ({
-      version, modules: [], screens: [], controls: [], features: [],
+      version, automaticTest: true, modules: [], screens: [], controls: [], features: [],
     } satisfies NavigatorKnowledge),
     routes: () => [
       { data: { title: 'Internal route' } },
@@ -17,6 +17,7 @@ it('reloads registered metadata and reads only routes explicitly registered for 
   const signal = new AbortController().signal;
   const first = await load(signal);
   expect(first.features).toMatchObject([{ id: 'module-settings', permission: 'settings:view' }]);
+  expect(first.automaticTest).toBe(true);
   version = '2';
   expect((await load(signal)).version).toBe('2');
   await expect(load(AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });

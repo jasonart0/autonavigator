@@ -82,7 +82,7 @@ async function setup(
       NavigatorConfig,
       'navigatorName' | 'launcherLabel' | 'submitLabel' | 'textareaLabel' | 'features' |
       'presentation' | 'navigateOnLocation' | 'automaticDemo' | 'screenGuideRoot' | 'manualNavigationRoot' |
-      'preparation' | 'observation' | 'deviceSelection' | 'navigateNamedTabs' | 'liveNavigationOnly'
+      'automatedTesting' | 'preparation' | 'observation' | 'deviceSelection' | 'navigateNamedTabs' | 'liveNavigationOnly'
     >;
   } = {},
 ) {
@@ -262,6 +262,124 @@ describe('Auto Navigator public integration', () => {
     expect(mock.bridge.navigate).not.toHaveBeenCalled();
     expect(mock.bridge.execute).not.toHaveBeenCalled();
     expect(started).toHaveBeenCalledWith('explainer');
+  });
+
+  it('runs an activeAs Explainer workflow only from the trusted highlighted user control', async () => {
+    const mock = await setup();
+    mock.fixture.componentRef.setInput('activeAs', 'explainer');
+    mock.fixture.detectChanges();
+    mock.openScreen('scribe');
+    let listener!: EventListener;
+    let listening!: () => void;
+    const ready = new Promise<void>((resolve) => (listening = resolve));
+    const add = document.addEventListener.bind(document);
+    vi.spyOn(document, 'addEventListener').mockImplementation((name, candidate, options) => {
+      add(name, candidate, options);
+      if (name === 'click' && typeof candidate === 'function' && typeof options === 'object' &&
+          options?.signal && !('passive' in options)) {
+        listener = candidate;
+        listening();
+      }
+    });
+
+    const running = mock.explain('How do I generate an AI Scribe sample?', 'demo');
+    await ready;
+    mock.fixture.detectChanges();
+    const root = (mock.fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(mock.component.controlled()).toBe(false);
+    expect(root.querySelector('.anv-highlight')).not.toBeNull();
+    expect(root.querySelector('.anv-shield')).toBeNull();
+    expect(root.querySelector('.anv-cursor')).toBeNull();
+    listener({ target: mock.region.querySelector('#draft'), isTrusted: true } as unknown as Event);
+    mock.completeUserAction();
+    await running;
+
+    expect(mock.bridge.navigate).not.toHaveBeenCalled();
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+    expect(mock.bridge.waitForCompletion).toHaveBeenCalledOnce();
+  });
+
+  it('shows Demo cursor ownership and Stop immediately clears pending work and overlays', async () => {
+    const mock = await setup();
+    mock.fixture.componentRef.setInput('activeAs', 'demo');
+    mock.fixture.detectChanges();
+    mock.bridge.waitForCompletion.mockImplementation(() => new Promise(() => {}));
+
+    const running = mock.explain('Show me how to generate an AI Scribe sample', 'explainer');
+    await vi.waitFor(() => expect(mock.bridge.waitForCompletion).toHaveBeenCalledOnce());
+    mock.fixture.detectChanges();
+    const root = (mock.fixture.nativeElement as HTMLElement).shadowRoot!;
+    expect(mock.component.controlled()).toBe(true);
+    expect(root.querySelector('.anv-shield')).not.toBeNull();
+    expect(root.querySelector('.anv-cursor')).not.toBeNull();
+
+    mock.component.stop();
+    await running;
+    mock.fixture.detectChanges();
+    expect(mock.component.session()).toBeNull();
+    expect(mock.component.controlled()).toBe(false);
+    expect(root.querySelector('.anv-shield')).toBeNull();
+    expect(root.querySelector('.anv-cursor')).toBeNull();
+    expect(root.querySelector('.anv-highlight')).toBeNull();
+    expect(mock.bridge.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('narrates approved Demo benefits, options, expected outcomes and final result', async () => {
+    const enriched = structuredClone(catalogue);
+    enriched.features[0].benefit = 'Reduces documentation effort.';
+    enriched.features[0].options = ['Synthetic sample', 'Review first'];
+    enriched.features[0].expectedOutcomes = ['A draft is ready for review'];
+    const mock = await setup({ catalogue: enriched });
+    mock.fixture.componentRef.setInput('activeAs', 'demo');
+    mock.fixture.detectChanges();
+    mock.openScreen('scribe');
+
+    await mock.explain('How do I generate an AI Scribe sample?', 'explainer');
+
+    const narration = mock.voice.mock.calls.map(([request]) => request.text).join(' ');
+    expect(narration).toContain('Reduces documentation effort.');
+    expect(narration).toContain('Available options: Synthetic sample, Review first.');
+    expect(narration).toContain('Expected results: A draft is ready for review.');
+    expect(narration).toContain('The synthetic draft is available.');
+  });
+
+  it('runs activeAs Test autonomously only in the authorized synthetic environment', async () => {
+    const synthetic = structuredClone(catalogue);
+    synthetic.automaticTest = true;
+    const mock = await setup({ catalogue: synthetic, display: { automatedTesting: {
+      sandboxOrigin: document.location.origin, isAuthorized: () => true,
+      isSyntheticAccount: () => true, maxLevel: 2,
+    } } });
+    mock.fixture.componentRef.setInput('activeAs', 'test');
+    mock.fixture.detectChanges();
+    mock.openScreen('scribe');
+    const reports = vi.fn();
+    mock.component.testReportChanged.subscribe(reports);
+
+    await mock.explain('Test AI Scribe', 'demo');
+
+    expect(mock.bridge.execute).toHaveBeenCalledWith(expect.objectContaining({
+      executionMode: 'test', syntheticTest: true,
+    }), expect.any(AbortSignal));
+    expect(reports).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'PASS',
+      summary: expect.objectContaining({ PASS: 1, FAIL: 0 }) }));
+  });
+
+  it('reports Test as BLOCKED without host synthetic-test authorization', async () => {
+    const mock = await setup({ display: { automatedTesting: {
+      sandboxOrigin: document.location.origin, isAuthorized: () => true,
+      isSyntheticAccount: () => true, maxLevel: 2,
+    } } });
+    mock.fixture.componentRef.setInput('activeAs', 'test');
+    mock.fixture.detectChanges();
+    mock.openScreen('scribe');
+    const reports = vi.fn();
+    mock.component.testReportChanged.subscribe(reports);
+
+    await mock.explain('Test AI Scribe', 'demo');
+
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+    expect(reports).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'BLOCKED' }));
   });
 
   it('mounts the library EHR selector with literal true and false attributes', () => {

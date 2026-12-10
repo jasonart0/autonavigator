@@ -560,6 +560,40 @@
         }
       </div>
     }
+    @if (qaReport(); as report) {
+      <section class="anv-qa-report" aria-label="QA report">
+        <h3>{{ report.testName }}</h3>
+        <p><strong>{{ report.status }}</strong> · {{ report.summary.PASS }} passed ·
+          {{ report.summary.FAIL }} failed · {{ report.summary.BLOCKED }} blocked ·
+          {{ report.summary['NOT VERIFIED'] }} not verified</p>
+        <p>Coverage {{ report.coverage.percentage }}% · Cleanup {{ report.cleanupStatus }}</p>
+        <div class="anv-actions anv-topic-actions">
+          <button type="button" (click)="copyQaReport('full')">Copy Full Report</button>
+          <button type="button" (click)="copyQaReport('failed')">Copy Failed Cases</button>
+          <button type="button" (click)="copyQaReport('summary')">Copy Test Summary</button>
+          <button type="button" (click)="toggleQaDetails()">{{ qaDetails() ? 'Hide' : 'View' }} Detailed Results</button>
+        </div>
+        @if (qaDetails()) {
+          <div class="anv-qa-details">
+            @for (item of report.expectedVersusActual; track $index) {
+              <article>
+                <strong>{{ item.caseId }} — {{ item.status }}</strong>
+                @if (item.controlId) { <small>Control: {{ item.controlId }}</small> }
+                <span>Expected: {{ item.expected }}</span>
+                <span>Actual: {{ item.actual }}</span>
+              </article>
+            } @empty { <p>No detailed evidence was recorded.</p> }
+          </div>
+        }
+        <div class="anv-actions anv-topic-actions">
+          <button type="button" (click)="continueTestAs('demo')">Continue with Demo</button>
+          <button type="button" (click)="continueTestAs('explainer')">Continue with Explainer</button>
+          <button type="button" (click)="rerunFailedTests()">Rerun Failed Tests</button>
+          <button type="button" (click)="rerunCompleteWorkflow()">Rerun Complete Workflow</button>
+        </div>
+        @if (qaNotice()) { <p class="anv-notice" role="status">{{ qaNotice() }}</p> }
+      </section>
+    }
     <div class="anv-actions">
       <button type="button" class="anv-primary" (click)="markHelpful()">Yes, Helpful</button>
       @if (canReplay()) {

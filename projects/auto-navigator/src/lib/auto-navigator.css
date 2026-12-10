@@ -356,7 +356,7 @@ textarea:focus {
   position: fixed;
   z-index: 12000;
   inset: 0;
-  cursor: default;
+  cursor: none;
   touch-action: none;
 }
 .anv-highlight,
@@ -797,6 +797,30 @@ textarea:focus {
 
 .anv-topic-actions {
   flex-wrap: wrap;
+}
+.anv-qa-report {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #d8e2ed;
+}
+.anv-qa-report h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.anv-qa-details {
+  max-height: 260px;
+  margin-top: 12px;
+  overflow: auto;
+}
+.anv-qa-details article {
+  display: grid;
+  gap: 3px;
+  padding: 9px 0;
+  border-top: 1px solid #e6edf4;
+  overflow-wrap: anywhere;
+}
+.anv-qa-details small {
+  color: var(--anv-muted);
 }
 :host([data-anv-clean-capture]) .anv-launcher,
 :host([data-anv-clean-capture]) .anv-toolbar,
