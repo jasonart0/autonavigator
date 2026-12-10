@@ -8,6 +8,8 @@ const privateHeaders = { 'Cache-Control': 'private, no-store' };
 const providerCodes = new Set([
   'NAVIGATOR_OPENAI_KEY_MISSING',
   'NAVIGATOR_OPENAI_KEY_INVALID',
+  'NAVIGATOR_VOICE_KEY_MISSING',
+  'NAVIGATOR_VOICE_KEY_INVALID',
   'NAVIGATOR_BUDGET_EXCEEDED',
   'NAVIGATOR_RATE_LIMIT',
   'NAVIGATOR_PROVIDER_TIMEOUT',

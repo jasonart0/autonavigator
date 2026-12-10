@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { NavigatorMicrophone } from './microphone';
+import { NavigatorMicrophone } from './session/microphone';
 import {
   AutoNavigatorComponent,
   EhrNavigatorComponent,

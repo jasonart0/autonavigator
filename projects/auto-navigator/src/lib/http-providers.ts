@@ -4,9 +4,9 @@ import type {
   NavigatorDemoProvider,
   NavigatorTranscriptionProvider,
   NavigatorVoiceProvider,
-} from './contracts';
-import { providerErrorCode } from './provider-errors';
-import { assertNavigatorBrowserHeaders } from './security';
+} from './core/contracts';
+import { providerErrorCode } from './core/provider-errors';
+import { assertNavigatorBrowserHeaders } from './core/security';
 
 /** Shared by the request providers and project knowledge reader. */
 export function navigatorApiPath(endpoint = '/api/navigator'): string {
@@ -47,6 +47,7 @@ export function createNavigatorHttpProviders(
     const code = providerErrorCode(failure);
     const error = new Error('The host Navigator service is unavailable.');
     if (code === 'NAVIGATOR_OPENAI_KEY_MISSING' || code === 'NAVIGATOR_OPENAI_KEY_INVALID' ||
+        code === 'NAVIGATOR_VOICE_KEY_MISSING' || code === 'NAVIGATOR_VOICE_KEY_INVALID' ||
         code === 'NAVIGATOR_BUDGET_EXCEEDED' || code === 'NAVIGATOR_RATE_LIMIT' ||
         code === 'NAVIGATOR_PROVIDER_TIMEOUT' || code === 'NAVIGATOR_PROVIDER_NETWORK' ||
         code === 'NAVIGATOR_PROVIDER_INTERRUPTED' ||

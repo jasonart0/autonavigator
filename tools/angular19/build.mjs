@@ -23,7 +23,7 @@ const output = join(stage, 'output');
 const manifest = JSON.parse(readFileSync(join(library, 'package.json'), 'utf8'));
 const serverFiles = [
   'index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs',
-  'configured-narration.mjs', 'manual-knowledge.mjs', 'provider-budget.mjs',
+  'prompt-understanding.mjs', 'configured-narration.mjs', 'manual-knowledge.mjs', 'provider-budget.mjs',
 ];
 
 function writeJson(path, data) {
@@ -35,7 +35,8 @@ try {
     recursive: true,
     filter: (path) => !path.endsWith('.spec.ts'),
   });
-  cpSync(join(library, 'README.md'), join(stage, 'README.md'));
+  cpSync(join(root, 'README.md'), join(stage, 'README.md'));
+  cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
   mkdirSync(join(stage, 'server'), { recursive: true });
   for (const file of serverFiles) {
     cpSync(join(library, 'server', file), join(stage, 'server', file));
@@ -44,7 +45,7 @@ try {
     ...manifest,
     version: manifest.version + '-ng19.0',
     peerDependencies: { '@angular/common': '~19.2.0', '@angular/core': '~19.2.0' },
-    private: true,
+    private: false,
   });
   const packageConfig = join(stage, 'ng-package.json');
   const tsconfig = join(stage, 'tsconfig.json');
@@ -69,6 +70,8 @@ try {
     include: ['src/**/*.ts'],
   });
   await ngPackagr().forProject(packageConfig).withTsConfig(tsconfig).build();
+  cpSync(join(root, 'README.md'), join(output, 'README.md'));
+  cpSync(join(root, 'LICENSE'), join(output, 'LICENSE'));
 
   // Use the Angular 19 application linker on the actual package bundle before packing.
   const bundle = join(output, 'fesm2022', 'auto-navigator.mjs');

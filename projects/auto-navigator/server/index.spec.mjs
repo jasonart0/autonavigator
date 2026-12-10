@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { env } from 'node:process';
 import { test } from 'node:test';
 import { createProviderBudget } from './provider-budget.mjs';
-import { createNavigatorOpenAI, NavigatorOpenAIError } from './index.mjs';
+import { createNavigatorDeepgram, createNavigatorOpenAI, NavigatorOpenAIError } from './index.mjs';
 
 const input = {
   request: 'Add Lead',
@@ -53,6 +53,31 @@ test('does not fall back to the host shared key', (context) => {
   configureEnv(context, 'OPENAI_API_KEY', 'fake-shared-test-key');
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
   assert.throws(createNavigatorOpenAI, { code: 'NAVIGATOR_OPENAI_KEY_MISSING' });
+});
+
+test('uses a dedicated backend Deepgram key for Aura speech', async (context) => {
+  configureEnv(context, 'DEEPGRAM_API_KEY', 'fake-shared-key');
+  configureEnv(context, 'AUTO_NAVIGATOR_DEEPGRAM_API_KEY', undefined);
+  assert.throws(createNavigatorDeepgram, { code: 'NAVIGATOR_VOICE_KEY_MISSING' });
+  const directory = mkdtempSync(join(tmpdir(), 'navigator-deepgram-'));
+  context.after(() => rmSync(directory, { recursive: true }));
+  const envFile = join(directory, '.env');
+  writeFileSync(envFile, [
+    'DEEPGRAM_API_KEY=fake-shared-key',
+    'AUTO_NAVIGATOR_DEEPGRAM_API_KEY=fake-navigator-key',
+    'AUTO_NAVIGATOR_DEEPGRAM_MODEL=aura-2-luna-en',
+  ].join('\n'));
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
+    new Response('sample MP3', { headers: { 'Content-Type': 'audio/mpeg' } }));
+  const response = await createNavigatorDeepgram({ envFile }).speech('Open the form.');
+  assert.equal(await response.text(), 'sample MP3');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const [url, request] = fetchMock.mock.calls[0].arguments;
+  assert.equal(url.href,
+    'https://api.deepgram.com/v1/speak?model=aura-2-luna-en&encoding=mp3');
+  assert.equal(request.headers.Authorization, 'Token fake-navigator-key');
+  assert.deepEqual(JSON.parse(request.body), { text: 'Open the form.' });
+  assert.equal(env.AUTO_NAVIGATOR_DEEPGRAM_API_KEY, undefined);
 });
 
 test('loads dedicated settings from a local file without changing process env', async (context) => {

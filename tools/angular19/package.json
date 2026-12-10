@@ -15,8 +15,5 @@
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "typescript": "5.8.3"
-  },
-  "dependencies": {
-    "auto-navigator": "file:../.."
   }
 }

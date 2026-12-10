@@ -90,8 +90,8 @@ async function run(): Promise<void> {
   const noAction = () =>
     openClicks === 0 && form.hidden && saved.hidden && location.href === originalUrl;
   for (const [state, message] of [
-    ['missing', 'OpenAI API key is missing'],
-    ['rejected', 'OpenAI rejected the Navigator API key'],
+    ['missing', 'Navigator intelligence is not configured'],
+    ['rejected', 'host AI provider rejected its backend credential'],
   ] as const) {
     keyState = state;
     await submitLead();
@@ -142,10 +142,10 @@ async function run(): Promise<void> {
   const calloutRect = callout?.getBoundingClientRect();
   const shield = root.querySelector('.anv-shield');
   check(
-    shield && getComputedStyle(shield).cursor === 'default' &&
+    shield && getComputedStyle(shield).cursor === 'none' &&
       getComputedStyle(launcher).visibility === 'visible' &&
       Number(getComputedStyle(launcher).opacity) > 0,
-    'the user cursor and the launcher stay visible during an automated step',
+    'Demo hides the real cursor while the launcher remains available',
   );
   check(
     root.querySelectorAll('.anv-highlight i').length === 4 &&

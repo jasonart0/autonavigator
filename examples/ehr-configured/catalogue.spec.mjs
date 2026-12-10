@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createConfiguredNarration, createNavigatorProjectAssistant, createNavigatorProjectDiscovery } from '../../projects/auto-navigator/server/index.mjs';
-import { createEhrNavigatorHandler } from '../../projects/auto-navigator/server/ehr-configured-handler.mjs';
+import { createEhrNavigatorHandler } from './ehr-configured-handler.mjs';
 import oldModules from '../ehr-project-discovery/module-demos.json' with { type: 'json' };
 import oldPatient from '../ehr-project-discovery/patient-demo.json' with { type: 'json' };
 import demos from './demos.config.json' with { type: 'json' };

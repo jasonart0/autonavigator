@@ -8,6 +8,28 @@ export class NavigatorOpenAIError extends Error {
   readonly code: NavigatorOpenAIErrorCode;
 }
 
+export type NavigatorDeepgramErrorCode = 'NAVIGATOR_VOICE_KEY_MISSING' |
+  'NAVIGATOR_VOICE_KEY_INVALID' | 'NAVIGATOR_RATE_LIMIT' |
+  'NAVIGATOR_PROVIDER_TIMEOUT' | 'NAVIGATOR_PROVIDER_NETWORK';
+
+export class NavigatorDeepgramError extends Error {
+  constructor(code: NavigatorDeepgramErrorCode, message: string);
+  readonly code: NavigatorDeepgramErrorCode;
+}
+
+export interface NavigatorDeepgramOptions {
+  /** Optional backend-owned dotenv path. Relative paths resolve from the backend working directory. */
+  envFile?: string | URL;
+  apiKey?: string;
+  /** Deepgram Aura REST voice model. Defaults to aura-2-thalia-en. */
+  model?: string;
+  timeoutMs?: number;
+}
+
+export function createNavigatorDeepgram(options?: NavigatorDeepgramOptions): {
+  speech(approvedText: string, signal?: AbortSignal): Promise<Response>;
+};
+
 export interface NavigatorOpenAI {
   pickDemoControl(input: { feature: string; request: string; controls: readonly {
     id: string; label: string; action: 'click' | 'fill' | 'select';
@@ -82,6 +104,8 @@ export interface NavigatorProjectAssistantOptions<Caller> {
   applicationName: string;
   apiEndpoint?: string;
   openAI?: NavigatorOpenAIOptions;
+  /** Uses Deepgram Aura for speech while OpenAI remains available for reasoning/transcription. */
+  deepgram?: NavigatorDeepgramOptions;
   knowledge?: { source: string | URL; format?: 'markdown'; autoRefresh?: boolean };
   authenticate(request: Request, signal: AbortSignal): Caller | null | Promise<Caller | null>;
   allowFeature(

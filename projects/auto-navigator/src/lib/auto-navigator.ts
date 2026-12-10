@@ -25,31 +25,31 @@ import type {
   NavigatorKnowledge,
   NavigatorLocation,
   NavigatorMode,
-} from './contracts';
-import { NAVIGATOR_CONFIG, NAVIGATOR_RUNTIME } from './provider';
-import { navigatorExecutionStrategy } from './infrastructure';
-import { approvedContext, approvedFeatures, brainRequest, registered, safeText, verifiedPresentationDemo, verifiedWorkflow } from './policy';
-import { abortable, bounded } from './runtime';
-import { SessionNarration, type SessionPhase } from './session-narration';
-import { buildRequestContext, relatedTopics, type RequestContext, type RequestOption } from './feature-discovery';
-import { planWalkthrough, presentationLines } from './walkthrough-plan';
-import { runWalkthrough } from './walkthrough';
-import { brainErrorMessage, knowledgeErrorMessage, missingBrainMessage, providerErrorCode, retryableVoiceInputMessage } from './provider-errors';
-import { NavigatorMicrophone } from './microphone';
-import { NavigatorScreenRecording } from './screen-recording';
-import { NavigatorToolbarDrag } from './toolbar-drag';
-import { runAutomaticDemo } from './automatic-demo';
-import { runManualNavigation } from './manual-navigation';
-import { screenGuideSteps, visibleGuideElement, type ScreenGuideStep } from './screen-guide';
-import { observeNavigatorControls } from './control-observation';
-import { NavigatorPreparation } from './preparation';
-import { NavigatorNavigationEngine, type NavigatorNavigationProgress } from './navigation-engine';
+} from './core/contracts';
+import { NAVIGATOR_CONFIG, NAVIGATOR_RUNTIME } from './core/provider';
+import { navigatorExecutionStrategy } from './core/infrastructure';
+import { approvedContext, approvedFeatures, brainRequest, registered, safeText, verifiedPresentationDemo, verifiedWorkflow } from './core/policy';
+import { abortable, bounded } from './core/runtime';
+import { SessionNarration, type SessionPhase } from './session/session-narration';
+import { buildRequestContext, relatedTopics, type RequestContext, type RequestOption } from './intelligence/feature-discovery';
+import { planWalkthrough, presentationLines } from './navigation/walkthrough-plan';
+import { runWalkthrough } from './navigation/walkthrough';
+import { brainErrorMessage, knowledgeErrorMessage, missingBrainMessage, providerErrorCode, retryableVoiceInputMessage } from './core/provider-errors';
+import { NavigatorMicrophone } from './session/microphone';
+import { NavigatorScreenRecording } from './session/screen-recording';
+import { NavigatorToolbarDrag } from './session/toolbar-drag';
+import { runAutomaticDemo } from './navigation/automatic-demo';
+import { runManualNavigation } from './navigation/manual-navigation';
+import { screenGuideSteps, visibleGuideElement, type ScreenGuideStep } from './navigation/screen-guide';
+import { observeNavigatorControls } from './navigation/control-observation';
+import { NavigatorPreparation } from './navigation/preparation';
+import { NavigatorNavigationEngine, type NavigatorNavigationProgress } from './navigation/navigation-engine';
 import { NavigatorAutomatedTestingEngine, inferNavigatorTestLevel,
-  type NavigatorAutomatedTestReport } from './automated-testing';
+  type NavigatorAutomatedTestReport } from './testing/automated-testing';
 import { createNavigatorQaReport, formatNavigatorQaReport, NavigatorQaHistory,
-  type NavigatorQaHistorySnapshot, type NavigatorQaReport, type NavigatorQaReportScope } from './qa-reporting';
-import { AUTO_NAVIGATOR_VERSION } from './version';
-import { NavigatorSecurityPolicy, type NavigatorEnvironmentSnapshot } from './security';
+  type NavigatorQaHistorySnapshot, type NavigatorQaReport, type NavigatorQaReportScope } from './testing/qa-reporting';
+import { AUTO_NAVIGATOR_VERSION } from './core/version';
+import { NavigatorSecurityPolicy, type NavigatorEnvironmentSnapshot } from './core/security';
 
 interface Run {
   id: string;
