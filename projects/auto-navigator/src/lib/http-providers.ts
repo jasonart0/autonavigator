@@ -80,7 +80,6 @@ export function createNavigatorHttpProviders(
       },
     },
     voice: {
-      stream: (request, signal) => post('speech', request, signal),
       async synthesize(request, signal) {
         return (await post('speech', request, signal)).blob();
       },

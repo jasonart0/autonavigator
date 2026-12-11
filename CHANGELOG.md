@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6 - 2026-12-11
+
+- Buffer authenticated Deepgram MP3 responses before browser playback, avoiding progressive `MediaSource` decode failures while preserving Deepgram as the voice provider.
+
 ## 1.0.5 - 2026-12-11
 
 - Separate the `AN_DEEPGRAM_TTS_MODEL` Aura voice setting from the host's `AN_DEEPGRAM_MODEL` speech-to-text model.
