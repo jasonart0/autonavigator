@@ -24,6 +24,7 @@ const manifest = JSON.parse(readFileSync(join(library, 'package.json'), 'utf8'))
 const serverFiles = [
   'index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs',
   'prompt-understanding.mjs', 'configured-narration.mjs', 'manual-knowledge.mjs', 'provider-budget.mjs',
+  'playwright-runner.mjs', 'playwright-runner.d.mts',
 ];
 
 function writeJson(path, data) {

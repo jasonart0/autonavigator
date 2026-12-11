@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 - 2026-12-11
+
+- Add a validated browser-to-Node QA runner contract for Auto Navigator Test mode.
+- Add a Node-only Playwright adapter with registered-control mappings, synthetic-account authorization, evidence capture, verification, and isolated cleanup.
+- Keep Playwright out of the Angular browser bundle and reusable library production dependencies.
+
 ## 1.0.2 - 2026-12-10
 
 - Add a backend-only Deepgram Aura text-to-speech adapter with dedicated credentials, model selection, timeouts, response validation, and provider error handling.

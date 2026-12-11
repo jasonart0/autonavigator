@@ -6,10 +6,10 @@ Install the tarball matching the consuming host:
 
 ```powershell
 # Angular 21.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.2.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.3.tgz"
 
 # Angular 19.2
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.2-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.3-ng19.0.tgz"
 ```
 
 The host owns authentication, permissions, environment identity, feature/control registration, authorized actions, completion signals, persistence, synthetic-data APIs, and backend credentials. Keep those implementations in one host-owned Navigator integration folder. Import `AutoNavigatorComponent` and `provideAutoNavigator` from the package; do not copy library engines into the host.
