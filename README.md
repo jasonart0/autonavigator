@@ -2,7 +2,7 @@
 
 Auto Navigator is a reusable Angular library for host-approved product guidance, narrated demonstrations, interactive explanations, and synthetic workflow testing. The library owns reusable intelligence, discovery, planning, execution, session, voice, and QA infrastructure. The consuming application remains authoritative for authentication, permissions, controls, actions, environment identity, persistence, and backend credentials.
 
-Version `1.0.3` supports Angular 21.2 directly and provides a separately built Angular 19.2 compatibility package.
+Version `1.0.5` supports Angular 21.2 directly and provides a separately built Angular 19.2 compatibility package.
 
 ## Capabilities
 
@@ -56,13 +56,13 @@ The optional Node export, `auto-navigator/server`, keeps provider credentials an
 Angular 21.2:
 
 ```powershell
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.3.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.5.tgz"
 ```
 
 Angular 19.2:
 
 ```powershell
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.3-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.5-ng19.0.tgz"
 ```
 
 After explicit registry publication, install with `npm.cmd install auto-navigator`.
@@ -155,7 +155,7 @@ Call `provideAutoNavigator(config)` once. Configuration centralizes branding, lo
 
 Use `createNavigatorHttpProviders()` for authenticated same-origin routes. Use `createNavigatorProjectBridge()`, `createNavigatorKnowledgeLoader()`, `NavigatorKnowledgeIndex`, or `createCatalogueNavigator()` for their corresponding discovery models. `createEhrNavigator`, `EhrNavigatorComponent`, and `NavigatorEhrCatalogue` remain deprecated compatibility aliases and add no EHR-specific behavior.
 
-For backend Deepgram narration, pass `deepgram: { envFile }` to `createNavigatorProjectAssistant()` and set `AUTO_NAVIGATOR_DEEPGRAM_API_KEY` only in that protected backend environment file. `AUTO_NAVIGATOR_DEEPGRAM_MODEL` optionally selects an Aura REST voice and defaults to `aura-2-thalia-en`. Never expose either value in Angular configuration or browser bundles.
+For backend Deepgram narration, pass `deepgram: { envFile }` to `createNavigatorProjectAssistant()` and set `AN_DEEPGRAM_API_KEY` only in that protected backend environment file. `AN_DEEPGRAM_TTS_MODEL` optionally selects an Aura REST voice and defaults to `aura-2-thalia-en`; `AN_DEEPGRAM_MODEL` remains available for speech-to-text configuration. Never expose either value in Angular configuration or browser bundles.
 
 ## Host responsibilities
 

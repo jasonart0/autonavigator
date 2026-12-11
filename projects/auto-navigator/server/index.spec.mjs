@@ -57,6 +57,7 @@ test('does not fall back to the host shared key', (context) => {
 
 test('uses a dedicated backend Deepgram key for Aura speech', async (context) => {
   configureEnv(context, 'DEEPGRAM_API_KEY', 'fake-shared-key');
+  configureEnv(context, 'AN_DEEPGRAM_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_DEEPGRAM_API_KEY', undefined);
   assert.throws(createNavigatorDeepgram, { code: 'NAVIGATOR_VOICE_KEY_MISSING' });
   const directory = mkdtempSync(join(tmpdir(), 'navigator-deepgram-'));
@@ -64,8 +65,9 @@ test('uses a dedicated backend Deepgram key for Aura speech', async (context) =>
   const envFile = join(directory, '.env');
   writeFileSync(envFile, [
     'DEEPGRAM_API_KEY=fake-shared-key',
-    'AUTO_NAVIGATOR_DEEPGRAM_API_KEY=fake-navigator-key',
-    'AUTO_NAVIGATOR_DEEPGRAM_MODEL=aura-2-luna-en',
+    'AN_DEEPGRAM_API_KEY=fake-navigator-key',
+    'AN_DEEPGRAM_MODEL=nova-3',
+    'AN_DEEPGRAM_TTS_MODEL=aura-2-luna-en',
   ].join('\n'));
   const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
     new Response('sample MP3', { headers: { 'Content-Type': 'audio/mpeg' } }));
@@ -77,7 +79,7 @@ test('uses a dedicated backend Deepgram key for Aura speech', async (context) =>
     'https://api.deepgram.com/v1/speak?model=aura-2-luna-en&encoding=mp3');
   assert.equal(request.headers.Authorization, 'Token fake-navigator-key');
   assert.deepEqual(JSON.parse(request.body), { text: 'Open the form.' });
-  assert.equal(env.AUTO_NAVIGATOR_DEEPGRAM_API_KEY, undefined);
+  assert.equal(env.AN_DEEPGRAM_API_KEY, undefined);
 });
 
 test('loads dedicated settings from a local file without changing process env', async (context) => {

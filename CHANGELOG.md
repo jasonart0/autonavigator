@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.5 - 2026-12-11
+
+- Separate the `AN_DEEPGRAM_TTS_MODEL` Aura voice setting from the host's `AN_DEEPGRAM_MODEL` speech-to-text model.
+
+## 1.0.4 - 2026-12-11
+
+- Accept the host-standard `AN_DEEPGRAM_API_KEY` and `AN_DEEPGRAM_MODEL` backend variables for Deepgram voice while preserving compatibility with the earlier names.
+
 ## 1.0.3 - 2026-12-11
 
 - Add a validated browser-to-Node QA runner contract for Auto Navigator Test mode.

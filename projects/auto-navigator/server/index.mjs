@@ -165,13 +165,14 @@ export function createNavigatorDeepgram(options = {}) {
   if (typeof window !== 'undefined' && typeof document !== 'undefined')
     throw new Error('The Auto Navigator Deepgram adapter must run on the backend.');
   const local = readNavigatorEnv(options.envFile);
-  const apiKey = (options.apiKey ?? env.AUTO_NAVIGATOR_DEEPGRAM_API_KEY ??
-    local.AUTO_NAVIGATOR_DEEPGRAM_API_KEY)?.trim();
+  const apiKey = (options.apiKey ?? env.AN_DEEPGRAM_API_KEY ?? local.AN_DEEPGRAM_API_KEY ??
+    env.AUTO_NAVIGATOR_DEEPGRAM_API_KEY ?? local.AUTO_NAVIGATOR_DEEPGRAM_API_KEY)?.trim();
   if (!apiKey)
     throw new NavigatorDeepgramError('NAVIGATOR_VOICE_KEY_MISSING',
-      'AUTO_NAVIGATOR_DEEPGRAM_API_KEY is missing from the backend.');
-  const model = (options.model ?? env.AUTO_NAVIGATOR_DEEPGRAM_MODEL ??
-    local.AUTO_NAVIGATOR_DEEPGRAM_MODEL ?? 'aura-2-thalia-en').trim();
+      'AN_DEEPGRAM_API_KEY is missing from the backend.');
+  const model = (options.model ?? env.AN_DEEPGRAM_TTS_MODEL ?? local.AN_DEEPGRAM_TTS_MODEL ??
+    env.AUTO_NAVIGATOR_DEEPGRAM_MODEL ?? local.AUTO_NAVIGATOR_DEEPGRAM_MODEL ??
+    'aura-2-thalia-en').trim();
   if (!/^aura(?:-2)?-[a-z0-9-]{1,70}$/.test(model))
     throw new Error('Invalid Navigator Deepgram voice model.');
   const timeoutSetting = (options.timeoutMs ?? env.AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS ??
