@@ -24,6 +24,13 @@
         "types": "./server/index.d.mts",
         "default": "./server/index.mjs"
       }
+    },
+    "./server/playwright": {
+      "browser": null,
+      "node": {
+        "types": "./server/playwright-runner.d.mts",
+        "default": "./server/playwright-runner.mjs"
+      }
     }
   },
   "peerDependencies": {

@@ -9,7 +9,9 @@
     "server/project-discovery.mjs",
     "server/project-assistant.mjs",
     "server/prompt-understanding.mjs",
-    "server/configured-narration.mjs"
+    "server/configured-narration.mjs",
+    "server/playwright-runner.mjs",
+    "server/playwright-runner.d.mts"
   ],
   "lib": {
     "entryFile": "src/public-api.ts"

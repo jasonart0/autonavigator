@@ -270,7 +270,7 @@ export class NavigatorAutomatedTestingEngine {
         const result = await navigation.execute({ sessionId: plan.id, featureId: feature.id,
           workflowId: workflow.id }, signal, {
           actionReady: async (action, index, total) => {
-            await this.options.driver?.actionReady?.(action, index, total);
+            await this.options.driver?.actionReady?.(action, index, total, signal);
           },
           actionCompleted: async (action, completion) => {
             const actual = await navigation.detectState(signal);

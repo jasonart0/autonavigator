@@ -78,6 +78,14 @@ export {
   type NavigatorQaReportFormat,
   type NavigatorQaReportScope,
 } from './lib/testing/qa-reporting';
+export {
+  NAVIGATOR_QA_RUNNER_PROTOCOL_VERSION,
+  NavigatorQaRunnerDriver,
+  type NavigatorQaRunnerActionReceipt,
+  type NavigatorQaRunnerActionRequest,
+  type NavigatorQaRunnerDriverOptions,
+  type NavigatorQaRunnerTransport,
+} from './lib/testing/qa-runner';
 export { AUTO_NAVIGATOR_VERSION } from './lib/core/version';
 export {
   classifyNavigatorPrompt,

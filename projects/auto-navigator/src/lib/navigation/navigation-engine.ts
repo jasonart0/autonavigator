@@ -86,7 +86,7 @@ export interface NavigatorNavigationResult {
 export interface NavigatorNavigationDriver {
   /** In Test mode, wait for the user to activate this exact registered control. */
   awaitAction?(action: NavigatorPlannedAction, previousRevision: number, signal: AbortSignal): Promise<void>;
-  actionReady?(action: NavigatorPlannedAction, index: number, total: number): void | Promise<void>;
+  actionReady?(action: NavigatorPlannedAction, index: number, total: number, signal?: AbortSignal): void | Promise<void>;
   actionCompleted?(action: NavigatorPlannedAction, completion: NavigatorCompletion): void | Promise<void>;
 }
 
@@ -250,7 +250,7 @@ export class NavigatorNavigationEngine {
         const previousRevision = readRevision.call(this.options.host, action.completionSignal);
         if (!Number.isSafeInteger(previousRevision) || previousRevision < 0)
           throw new Error('Invalid completion revision.');
-        await driver.actionReady?.(action, actionIndex + 1, plan.actions.length);
+        await driver.actionReady?.(action, actionIndex + 1, plan.actions.length, signal);
         const context: NavigatorActionContext = {
           sessionId: request.sessionId,
           featureId: action.featureId,
