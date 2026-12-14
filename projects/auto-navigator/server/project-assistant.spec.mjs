@@ -114,6 +114,8 @@ test('builds fresh authorized knowledge and sends only scoped product evidence t
     sanitizeQuestion: (question) => question.trim(),
     openAI: { apiKey: 'fake-openai-test-key' },
   });
+  const discovered = await assistant.discovery.loadKnowledge('Bearer fake-employee');
+  assert.deepEqual(discovered.features.map(({ name }) => name), ['Scheduling']);
   assert.equal((await assistant.handle(makeRequest('knowledge', null, null))).status, 401);
   const response = await assistant.handle(makeRequest('knowledge'));
   assert.equal(response.status, 200);
@@ -410,7 +412,7 @@ test('routes approved narration to Deepgram while retaining OpenAI transcription
     approveNarration: () => true,
     allowTranscription: () => true,
     openAI: { apiKey: 'fake-openai-key' },
-    deepgram: { apiKey: 'fake-deepgram-key', model: 'aura-2-thalia-en' },
+    deepgram: { apiKey: 'fake-deepgram-key', model: 'aura-2-thalia-en', transcription: false },
   });
   const fetchMock = context.mock.method(globalThis, 'fetch', async (url, request) => {
     if (url instanceof URL && url.hostname === 'api.deepgram.com') {
@@ -420,6 +422,36 @@ test('routes approved narration to Deepgram while retaining OpenAI transcription
     assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions');
     assert.equal(request.headers.Authorization, 'Bearer fake-openai-key');
     return Response.json({ text: 'Where is Scheduling?' });
+  });
+  const voice = await assistant.handle(makeRequest('speech', { text: 'Scheduling is available.' }));
+  assert.equal(await voice.text(), 'deepgram mp3');
+  const form = new FormData();
+  form.append('audio', new Blob(['synthetic'], { type: 'audio/webm' }), 'question.webm');
+  const transcript = await assistant.handle(new Request('https://app.test/api/navigator/transcribe', {
+    method: 'POST', body: form,
+  }));
+  assert.deepEqual(await transcript.json(), { text: 'Where is Scheduling?' });
+  assert.equal(fetchMock.mock.calls.length, 2);
+});
+
+test('routes speech and transcription to Deepgram without requiring an OpenAI key', async (context) => {
+  const assistant = createNavigatorProjectAssistant({
+    applicationName: 'Test project',
+    projectRoot: await project(context),
+    authenticate: () => 'employee',
+    allowFeature: () => true,
+    sanitizeQuestion: (question) => question.trim(),
+    approveNarration: () => true,
+    allowTranscription: () => true,
+    deepgram: { apiKey: 'fake-deepgram-key' },
+  });
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url, request) => {
+    assert.ok(url instanceof URL);
+    assert.equal(url.hostname, 'api.deepgram.com');
+    assert.equal(request.headers.Authorization, 'Token fake-deepgram-key');
+    return url.pathname === '/v1/speak'
+      ? new Response('deepgram mp3', { headers: { 'Content-Type': 'audio/mpeg' } })
+      : Response.json({ results: { channels: [{ alternatives: [{ transcript: 'Where is Scheduling?' }] }] } });
   });
   const voice = await assistant.handle(makeRequest('speech', { text: 'Scheduling is available.' }));
   assert.equal(await voice.text(), 'deepgram mp3');

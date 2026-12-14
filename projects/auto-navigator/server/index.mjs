@@ -23,15 +23,20 @@ const tutorialVoice = 'Address the user directly in a friendly, natural tone usi
 
 /** Authenticated project discovery with host-selected backend AI providers. */
 export function createNavigatorProjectAssistant(options) {
-  let client;
+  let openAI;
   let deepgram;
-  return createProjectAssistant(options, () => (client ??= (() => {
-    const openAI = createNavigatorOpenAI(options.openAI);
-    return options.deepgram ? {
-      ...openAI,
-      speech: (text, signal) => (deepgram ??= createNavigatorDeepgram(options.deepgram)).speech(text, signal),
-    } : openAI;
-  })()));
+  const openAIClient = () => (openAI ??= createNavigatorOpenAI(options.openAI));
+  const deepgramClient = () => (deepgram ??= createNavigatorDeepgram(options.deepgram));
+  const useDeepgramSpeech = options.deepgram && options.deepgram.speech !== false;
+  const useDeepgramTranscription = options.deepgram && options.deepgram.transcription !== false;
+  const providers = {
+    pickDemoControl: (input, signal) => openAIClient().pickDemoControl(input, signal),
+    explain: (input, signal) => openAIClient().explain(input, signal),
+    speech: (text, signal) => (useDeepgramSpeech ? deepgramClient() : openAIClient()).speech(text, signal),
+    transcribe: (audio, signal) =>
+      (useDeepgramTranscription ? deepgramClient() : openAIClient()).transcribe(audio, signal),
+  };
+  return createProjectAssistant(options, () => providers);
 }
 const decisionSchema = {
   type: 'object',
@@ -53,6 +58,19 @@ function boundedText(value, limit) {
     throw new Error('The Navigator request contains missing or oversized text.');
   }
   return value.trim();
+}
+
+const recordingFormats = {
+  'audio/webm': 'webm', 'video/webm': 'webm', 'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a', 'video/mp4': 'mp4', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
+};
+
+function recordingFormat(audio) {
+  const type = audio?.type?.split(';')[0];
+  if (!(audio instanceof Blob) || !audio.size || audio.size > 4 * 1024 * 1024 ||
+      !Object.hasOwn(recordingFormats, type))
+    throw new Error('The Navigator recording has an unsupported type or size.');
+  return { type, extension: recordingFormats[type] };
 }
 
 function tutorialClickText(text) {
@@ -160,7 +178,7 @@ function readNavigatorEnv(file) {
   }
 }
 
-/** Creates a backend-only Deepgram Aura text-to-speech adapter. */
+/** Creates a backend-only Deepgram speech-to-text and Aura text-to-speech adapter. */
 export function createNavigatorDeepgram(options = {}) {
   if (typeof window !== 'undefined' && typeof document !== 'undefined')
     throw new Error('The Auto Navigator Deepgram adapter must run on the backend.');
@@ -170,50 +188,60 @@ export function createNavigatorDeepgram(options = {}) {
   if (!apiKey)
     throw new NavigatorDeepgramError('NAVIGATOR_VOICE_KEY_MISSING',
       'AN_DEEPGRAM_API_KEY is missing from the backend.');
-  const model = (options.model ?? env.AN_DEEPGRAM_TTS_MODEL ?? local.AN_DEEPGRAM_TTS_MODEL ??
+  const speechModel = (options.speechModel ?? options.model ??
+    env.AN_DEEPGRAM_TTS_MODEL ?? local.AN_DEEPGRAM_TTS_MODEL ??
     env.AUTO_NAVIGATOR_DEEPGRAM_MODEL ?? local.AUTO_NAVIGATOR_DEEPGRAM_MODEL ??
     'aura-2-thalia-en').trim();
-  if (!/^aura(?:-2)?-[a-z0-9-]{1,70}$/.test(model))
+  if (!/^aura(?:-2)?-[a-z0-9-]{1,70}$/.test(speechModel))
     throw new Error('Invalid Navigator Deepgram voice model.');
-  const timeoutSetting = (options.timeoutMs ?? env.AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS ??
-    local.AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS)?.toString().trim();
-  if (timeoutSetting && (!/^\d+$/.test(timeoutSetting) || Number(timeoutSetting) < 500 ||
-      Number(timeoutSetting) > 120_000))
-    throw new Error('Invalid Navigator setting: AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS.');
-  const timeoutMs = timeoutSetting ? Number(timeoutSetting) : 20_000;
+  const transcriptionModel = (options.transcriptionModel ?? env.AN_DEEPGRAM_MODEL ?? local.AN_DEEPGRAM_MODEL ??
+    'nova-3').trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(transcriptionModel))
+    throw new Error('Invalid Navigator Deepgram transcription model.');
+  const timeout = (value, name) => {
+    const setting = value?.toString().trim();
+    if (setting && (!/^\d+$/.test(setting) || Number(setting) < 500 || Number(setting) > 120_000))
+      throw new Error(`Invalid Navigator setting: ${name}.`);
+    return setting ? Number(setting) : 20_000;
+  };
+  const speechTimeoutMs = timeout(options.speechTimeoutMs ?? options.timeoutMs ??
+    env.AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS ?? local.AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS,
+  'AUTO_NAVIGATOR_DEEPGRAM_SPEECH_TIMEOUT_MS');
+  const transcriptionTimeoutMs = timeout(options.transcriptionTimeoutMs ??
+    env.AUTO_NAVIGATOR_DEEPGRAM_TRANSCRIPTION_TIMEOUT_MS ?? local.AUTO_NAVIGATOR_DEEPGRAM_TRANSCRIPTION_TIMEOUT_MS,
+  'AUTO_NAVIGATOR_DEEPGRAM_TRANSCRIPTION_TIMEOUT_MS');
+
+  const request = async (url, init, signal, operation, timeoutMs) => {
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const operationSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    let response;
+    try {
+      response = await fetch(url, { ...init, redirect: 'error',
+        headers: { Authorization: `Token ${apiKey}`, ...init.headers }, signal: operationSignal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (timeoutSignal.aborted)
+        throw new NavigatorDeepgramError('NAVIGATOR_PROVIDER_TIMEOUT', `Deepgram ${operation} timed out.`);
+      throw new NavigatorDeepgramError('NAVIGATOR_PROVIDER_NETWORK', `Deepgram ${operation} could not be reached.`);
+    }
+    if (response.ok) return response;
+    await response.body?.cancel();
+    if (response.status === 401 || response.status === 403)
+      throw new NavigatorDeepgramError('NAVIGATOR_VOICE_KEY_INVALID',
+        'Deepgram rejected the Navigator backend credential.');
+    if (response.status === 429)
+      throw new NavigatorDeepgramError('NAVIGATOR_RATE_LIMIT', `Deepgram ${operation} rate limit was reached.`);
+    throw new Error(`Deepgram ${operation} request failed (HTTP ${response.status}).`);
+  };
 
   return {
     async speech(approvedText, signal) {
       const text = boundedText(approvedText, 2500);
-      const timeout = AbortSignal.timeout(timeoutMs);
-      const operationSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      let response;
-      try {
-        const url = new URL('https://api.deepgram.com/v1/speak');
-        url.searchParams.set('model', model);
-        url.searchParams.set('encoding', 'mp3');
-        response = await fetch(url, {
-          method: 'POST',
-          redirect: 'error',
-          headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
-          signal: operationSignal,
-        });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        if (timeout.aborted)
-          throw new NavigatorDeepgramError('NAVIGATOR_PROVIDER_TIMEOUT', 'Deepgram speech timed out.');
-        throw new NavigatorDeepgramError('NAVIGATOR_PROVIDER_NETWORK', 'Deepgram speech could not be reached.');
-      }
-      if (!response.ok) {
-        await response.body?.cancel();
-        if (response.status === 401 || response.status === 403)
-          throw new NavigatorDeepgramError('NAVIGATOR_VOICE_KEY_INVALID',
-            'Deepgram rejected the Navigator backend credential.');
-        if (response.status === 429)
-          throw new NavigatorDeepgramError('NAVIGATOR_RATE_LIMIT', 'Deepgram speech rate limit was reached.');
-        throw new Error(`Deepgram speech request failed (HTTP ${response.status}).`);
-      }
+      const url = new URL('https://api.deepgram.com/v1/speak');
+      url.searchParams.set('model', speechModel);
+      url.searchParams.set('encoding', 'mp3');
+      const response = await request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }) }, signal, 'speech', speechTimeoutMs);
       const contentType = response.headers.get('content-type') ?? '';
       if (!/^audio\//i.test(contentType)) {
         await response.body?.cancel();
@@ -222,6 +250,18 @@ export function createNavigatorDeepgram(options = {}) {
       return new Response(response.body, {
         headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
       });
+    },
+
+    async transcribe(audio, signal) {
+      const { type } = recordingFormat(audio);
+      const url = new URL('https://api.deepgram.com/v1/listen');
+      url.searchParams.set('model', transcriptionModel);
+      url.searchParams.set('smart_format', 'true');
+      const response = await request(url, { method: 'POST', headers: { 'Content-Type': type }, body: audio },
+        signal, 'transcription', transcriptionTimeoutMs);
+      const result = await response.json().catch(() => undefined);
+      const text = result?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+      return typeof text === 'string' && !text.trim() ? '' : boundedText(text, 500);
     },
   };
 }
@@ -249,12 +289,13 @@ export function createNavigatorOpenAI(options = {}) {
   const local = readNavigatorEnv(options.envFile);
   const setting = (name) => (env[name] ?? local[name])?.trim();
   const apiKey = (
-    options.apiKey ?? env['AUTO_NAVIGATOR_OPENAI_API_KEY'] ?? local.AUTO_NAVIGATOR_OPENAI_API_KEY
+    options.apiKey ?? env.AN_GPT_API_KEY ?? local.AN_GPT_API_KEY ??
+    env.AUTO_NAVIGATOR_OPENAI_API_KEY ?? local.AUTO_NAVIGATOR_OPENAI_API_KEY
   )?.trim();
   if (!apiKey)
     throw new NavigatorOpenAIError(
       'NAVIGATOR_OPENAI_KEY_MISSING',
-      'AUTO_NAVIGATOR_OPENAI_API_KEY is missing from the backend.',
+      'AN_GPT_API_KEY is missing from the backend.',
     );
   const brainModel =
     (
@@ -480,17 +521,10 @@ export function createNavigatorOpenAI(options = {}) {
     },
 
     async transcribe(audio, signal) {
-      const type = audio?.type?.split(';')[0];
-      const formats = {
-        'audio/webm': 'webm', 'video/webm': 'webm', 'audio/ogg': 'ogg',
-        'audio/mp4': 'm4a', 'video/mp4': 'mp4', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
-      };
-      if (!(audio instanceof Blob) || !audio.size || audio.size > 4 * 1024 * 1024 ||
-          !Object.hasOwn(formats, type))
-        throw new Error('The Navigator recording has an unsupported type or size.');
+      const { extension } = recordingFormat(audio);
       const payload = new FormData();
       payload.append('model', transcriptionModel);
-      payload.append('file', audio, `question.${formats[type]}`);
+      payload.append('file', audio, `question.${extension}`);
       const response = await post('audio/transcriptions', payload, signal);
       const result = await response.json();
       await reportUsage('audio/transcriptions', transcriptionModel, result.usage, { audioBytes: audio.size });

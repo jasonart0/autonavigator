@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.9 - 2026-12-14
+
+- Repackage the consolidated GPT, Deepgram audio and Playwright integrations for the EHR host after completing its AI Scribe preview registration.
+
+## 1.0.8 - 2026-12-14
+
+- Added Deepgram speech-to-text using the configured `AN_DEEPGRAM_MODEL`, while retaining explicit OpenAI transcription and speech fallbacks.
+- Lazily initialize AI providers so Deepgram audio does not require an OpenAI credential; OpenAI remains responsible for GPT reasoning.
+- Added request, response, routing, and invalid-audio regression coverage for the consolidated audio providers.
+
+## 1.0.7 - 2026-12-14
+
+- Added `AN_GPT_API_KEY` as the canonical protected backend key for Navigator GPT reasoning, while retaining `AUTO_NAVIGATOR_OPENAI_API_KEY` as a compatibility fallback.
+- Consolidated authorized project discovery into `createNavigatorProjectAssistant()` so host policy and GPT reasoning share one cached source index.
+
 ## 1.0.6 - 2026-12-11
 
 - Buffer authenticated Deepgram MP3 responses before browser playback, avoiding progressive `MediaSource` decode failures while preserving Deepgram as the voice provider.

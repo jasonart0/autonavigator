@@ -21,13 +21,25 @@ export interface NavigatorDeepgramOptions {
   /** Optional backend-owned dotenv path. Relative paths resolve from the backend working directory. */
   envFile?: string | URL;
   apiKey?: string;
+  /** Set false to keep OpenAI speech when this adapter is attached to the project assistant. */
+  speech?: boolean;
+  /** Set false to keep OpenAI transcription when this adapter is attached to the project assistant. */
+  transcription?: boolean;
   /** Deepgram Aura REST voice model. Defaults to aura-2-thalia-en. */
+  speechModel?: string;
+  /** Compatibility alias for speechModel. */
   model?: string;
+  /** Deepgram speech-to-text model. Defaults to nova-3. */
+  transcriptionModel?: string;
+  speechTimeoutMs?: number;
+  transcriptionTimeoutMs?: number;
+  /** Compatibility alias for speechTimeoutMs. */
   timeoutMs?: number;
 }
 
 export function createNavigatorDeepgram(options?: NavigatorDeepgramOptions): {
   speech(approvedText: string, signal?: AbortSignal): Promise<Response>;
+  transcribe(audio: Blob, signal?: AbortSignal): Promise<string>;
 };
 
 export interface NavigatorOpenAI {
@@ -104,7 +116,7 @@ export interface NavigatorProjectAssistantOptions<Caller> {
   applicationName: string;
   apiEndpoint?: string;
   openAI?: NavigatorOpenAIOptions;
-  /** Uses Deepgram Aura for speech while OpenAI remains available for reasoning/transcription. */
+  /** Uses Deepgram for speech and transcription by default; OpenAI remains responsible for reasoning. */
   deepgram?: NavigatorDeepgramOptions;
   knowledge?: { source: string | URL; format?: 'markdown'; autoRefresh?: boolean };
   authenticate(request: Request, signal: AbortSignal): Caller | null | Promise<Caller | null>;
@@ -124,6 +136,11 @@ export interface NavigatorProjectAssistantOptions<Caller> {
 export function createNavigatorProjectAssistant<Caller>(
   options: NavigatorProjectAssistantOptions<Caller>,
 ): {
+  /** Shared authorized project discovery used internally by GPT reasoning and available to host policy callbacks. */
+  discovery: {
+    invalidate(): void;
+    loadKnowledge(caller: Caller, signal?: AbortSignal): Promise<NavigatorKnowledge>;
+  };
   handle(request: Request): Promise<Response>;
   prepare(signal?: AbortSignal): Promise<{ manualSections: number; manualRevision?: string; elapsedMs: number }>;
 };

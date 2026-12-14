@@ -52,10 +52,31 @@ function decisionResponse(overrides = {}) {
 test('does not fall back to the host shared key', (context) => {
   configureEnv(context, 'OPENAI_API_KEY', 'fake-shared-test-key');
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
+  configureEnv(context, 'AN_GPT_API_KEY', undefined);
   assert.throws(createNavigatorOpenAI, { code: 'NAVIGATOR_OPENAI_KEY_MISSING' });
 });
 
-test('uses a dedicated backend Deepgram key for Aura speech', async (context) => {
+test('accepts the legacy dedicated key as a compatibility fallback', (context) => {
+  configureEnv(context, 'AN_GPT_API_KEY', undefined);
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-legacy-navigator-key');
+  assert.doesNotThrow(createNavigatorOpenAI);
+});
+
+test('prefers the canonical GPT key over the legacy fallback', async (context) => {
+  configureEnv(context, 'AN_GPT_API_KEY', 'fake-canonical-key');
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-legacy-key');
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => decisionResponse());
+  await createNavigatorOpenAI().explain(input);
+  assert.equal(fetchMock.mock.calls[0].arguments[1].headers.Authorization, 'Bearer fake-canonical-key');
+});
+
+test('does not accept an empty dedicated key', (context) => {
+  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
+  configureEnv(context, 'AN_GPT_API_KEY', '');
+  assert.throws(createNavigatorOpenAI, { code: 'NAVIGATOR_OPENAI_KEY_MISSING' });
+});
+
+test('uses a dedicated backend Deepgram key for speech and transcription', async (context) => {
   configureEnv(context, 'DEEPGRAM_API_KEY', 'fake-shared-key');
   configureEnv(context, 'AN_DEEPGRAM_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_DEEPGRAM_API_KEY', undefined);
@@ -69,9 +90,12 @@ test('uses a dedicated backend Deepgram key for Aura speech', async (context) =>
     'AN_DEEPGRAM_MODEL=nova-3',
     'AN_DEEPGRAM_TTS_MODEL=aura-2-luna-en',
   ].join('\n'));
-  const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
-    new Response('sample MP3', { headers: { 'Content-Type': 'audio/mpeg' } }));
-  const response = await createNavigatorDeepgram({ envFile }).speech('Open the form.');
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url) =>
+    url.pathname === '/v1/speak'
+      ? new Response('sample MP3', { headers: { 'Content-Type': 'audio/mpeg' } })
+      : Response.json({ results: { channels: [{ alternatives: [{ transcript: 'Open Scheduling.' }] }] } }));
+  const client = createNavigatorDeepgram({ envFile });
+  const response = await client.speech('Open the form.');
   assert.equal(await response.text(), 'sample MP3');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const [url, request] = fetchMock.mock.calls[0].arguments;
@@ -79,10 +103,27 @@ test('uses a dedicated backend Deepgram key for Aura speech', async (context) =>
     'https://api.deepgram.com/v1/speak?model=aura-2-luna-en&encoding=mp3');
   assert.equal(request.headers.Authorization, 'Token fake-navigator-key');
   assert.deepEqual(JSON.parse(request.body), { text: 'Open the form.' });
+  assert.equal(await client.transcribe(new Blob(['fixture'], { type: 'audio/webm' })), 'Open Scheduling.');
+  const [transcriptionUrl, transcriptionRequest] = fetchMock.mock.calls[1].arguments;
+  assert.equal(transcriptionUrl.href,
+    'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true');
+  assert.equal(transcriptionRequest.headers.Authorization, 'Token fake-navigator-key');
+  assert.equal(transcriptionRequest.headers['Content-Type'], 'audio/webm');
+  assert.ok(transcriptionRequest.body instanceof Blob);
   assert.equal(env.AN_DEEPGRAM_API_KEY, undefined);
 });
 
+test('validates Deepgram recording input and response shape', async (context) => {
+  const client = createNavigatorDeepgram({ apiKey: 'fake-deepgram-key' });
+  await assert.rejects(client.transcribe(new Blob(['fixture'], { type: 'text/plain' })),
+    /unsupported type or size/);
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ results: {} }));
+  await assert.rejects(client.transcribe(new Blob(['fixture'], { type: 'audio/wav' })),
+    /missing or oversized text/);
+});
+
 test('loads dedicated settings from a local file without changing process env', async (context) => {
+  configureEnv(context, 'AN_GPT_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_VOICE', undefined);
@@ -93,7 +134,7 @@ test('loads dedicated settings from a local file without changing process env', 
   writeFileSync(envFile, 'OPENAI_API_KEY=fake-shared\n');
   assert.throws(() => createNavigatorOpenAI({ envFile }), { code: 'NAVIGATOR_OPENAI_KEY_MISSING' });
   writeFileSync(envFile, [
-    'AUTO_NAVIGATOR_OPENAI_API_KEY="fake-local-key"',
+    'AN_GPT_API_KEY="fake-local-key"',
     'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL=local-model',
     'AUTO_NAVIGATOR_OPENAI_VOICE=marin',
     'AUTO_NAVIGATOR_OPENAI_REASONING_EFFORT=medium',
@@ -122,7 +163,7 @@ test('loads dedicated settings from a local file without changing process env', 
     instructions: 'Speak in a warm, friendly tone.',
     response_format: 'mp3',
   });
-  assert.equal(env.AUTO_NAVIGATOR_OPENAI_API_KEY, undefined);
+  assert.equal(env.AN_GPT_API_KEY, undefined);
   assert.equal(env.AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL, undefined);
   assert.equal(fetchMock.mock.calls[2].arguments[1].body.get('model'), 'file-transcribe');
 });
@@ -151,6 +192,7 @@ test('reserves a per-host allowance before calls and resets each time window', (
 });
 
 test('two hosts can use different keys and model settings without changing the package', async (context) => {
+  configureEnv(context, 'AN_GPT_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_BRAIN_MODEL', undefined);
   configureEnv(context, 'AUTO_NAVIGATOR_API_REQUESTS_PER_MINUTE', undefined);
@@ -158,7 +200,7 @@ test('two hosts can use different keys and model settings without changing the p
   context.after(() => rmSync(directory, { recursive: true }));
   const clients = ['one', 'two'].map((host) => {
     const envFile = join(directory, host + '.env');
-    writeFileSync(envFile, `AUTO_NAVIGATOR_OPENAI_API_KEY=test-${host}\nAUTO_NAVIGATOR_OPENAI_BRAIN_MODEL=${host}-model\nAUTO_NAVIGATOR_API_REQUESTS_PER_MINUTE=1\n`);
+    writeFileSync(envFile, `AN_GPT_API_KEY=test-${host}\nAUTO_NAVIGATOR_OPENAI_BRAIN_MODEL=${host}-model\nAUTO_NAVIGATOR_API_REQUESTS_PER_MINUTE=1\n`);
     return createNavigatorOpenAI({ envFile });
   });
   const fetchMock = context.mock.method(globalThis, 'fetch', async () => decisionResponse());
@@ -173,7 +215,7 @@ test('two hosts can use different keys and model settings without changing the p
 
 test('uses only the dedicated key for the two fixed OpenAI endpoints', async (context) => {
   configureEnv(context, 'OPENAI_API_KEY', 'fake-shared-test-key');
-  configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_API_KEY', 'fake-navigator-test-key');
+  configureEnv(context, 'AN_GPT_API_KEY', 'fake-navigator-test-key');
   configureEnv(context, 'AUTO_NAVIGATOR_OPENAI_SPEECH_INSTRUCTIONS', undefined);
   const requests = [];
   context.mock.method(globalThis, 'fetch', async (url, init) => {

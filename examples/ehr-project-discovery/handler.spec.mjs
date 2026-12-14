@@ -18,7 +18,7 @@ test('EHR product discovery exposes help to signed-in users and checks rights fo
     await writeFile(join(app, file + '.component.ts'), `@Component({}) export class ${name}Component {}`);
   }
   const envFile = join(root, '.env');
-  await writeFile(envFile, 'AUTO_NAVIGATOR_OPENAI_API_KEY=fake-example-key\n');
+  await writeFile(envFile, 'AN_GPT_API_KEY=fake-example-key\n');
   const upstream = async (url, { headers }) => {
     if (url.pathname.endsWith('/introspect')) return Response.json({ active: true, user_id: 17 });
     assert.equal(url.searchParams.get('user_id'), '17');

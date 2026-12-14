@@ -249,9 +249,15 @@ export function createProjectAssistant(options, openAI) {
   if (!applicationName || applicationName.length > 120)
     throw new Error('Project discovery requires a short application name.');
   const discovery = createNavigatorProjectDiscovery({ projectRoot: options.projectRoot });
+  const authorizedDiscovery = {
+    invalidate: () => discovery.invalidate(),
+    loadKnowledge: (caller, signal) =>
+      discovery.loadKnowledge((feature, cancel) => allowFeature(feature, caller, cancel), signal),
+  };
   const manual = options.knowledge && createManualKnowledge(options.knowledge);
 
   return {
+    discovery: authorizedDiscovery,
     async prepare(signal) {
       const started = performance.now();
       const result = await manual?.prepare(signal);
@@ -279,8 +285,7 @@ export function createProjectAssistant(options, openAI) {
         const caller = await authenticate(request, signal);
         if (caller == null || caller === false) return reply({ code: 'NAVIGATOR_SIGN_IN' }, 401);
         signal.throwIfAborted();
-        const load = () =>
-          discovery.loadKnowledge((feature, cancel) => allowFeature(feature, caller, cancel), signal);
+        const load = () => authorizedDiscovery.loadKnowledge(caller, signal);
         if (route === 'knowledge') {
           const [base, manualIndex] = await Promise.all([load(), manual?.index(signal).catch(() => undefined)]);
           const knowledge = manualIndex ? withManualIndex(base, manualIndex) : base;

@@ -93,11 +93,11 @@ test('checks EHR sign-in and rights for configured speech before calling the pro
     assert.match(url, /\/audio\/speech$/);
     return new Response('mock audio');
   });
-  const prior = process.env.AUTO_NAVIGATOR_OPENAI_API_KEY;
-  process.env.AUTO_NAVIGATOR_OPENAI_API_KEY = 'fake-configured-test-key';
+  const prior = process.env.AN_GPT_API_KEY;
+  process.env.AN_GPT_API_KEY = 'fake-configured-test-key';
   t.after(() => {
-    if (prior === undefined) delete process.env.AUTO_NAVIGATOR_OPENAI_API_KEY;
-    else process.env.AUTO_NAVIGATOR_OPENAI_API_KEY = prior;
+    if (prior === undefined) delete process.env.AN_GPT_API_KEY;
+    else process.env.AN_GPT_API_KEY = prior;
   });
   const handle = createEhrNavigatorHandler({
     apiBase: new URL('https://ehr.example/'), projectRoot: process.cwd(),
