@@ -110,6 +110,12 @@
       <p id="anv-request-description" class="anv-request-subtitle">{{ subtitle }}</p>
     </div>
     <form (submit)="$event.preventDefault(); explain()">
+      @if (assistantReply()) {
+        <section class="anv-assistant-reply" role="status" aria-live="polite">
+          <strong>Navigator</strong>
+          <p>{{ assistantReply() }}</p>
+        </section>
+      }
       <label
         class="anv-request-label"
         [class.anv-visually-hidden]="!customTextareaLabel"
@@ -178,73 +184,26 @@
     </form>
     @if (requestContext(); as context) {
       @if (context.screen || context.features.length || context.controls.length) {
-        <details class="anv-request-context">
-          <summary>Browse app features</summary>
+        <section class="anv-request-context" aria-label="Top app features">
           @if (context.screen) {
             <p class="anv-request-screen">
               Current screen <strong>{{ context.screen }}</strong>
             </p>
           }
           @if (context.features.length) {
-            <h3>Available features</h3>
-            @for (feature of context.features; track feature.id) {
-              <details class="anv-feature-details">
-                <summary>{{ feature.label }}</summary>
-                @if (feature.description) {
-                  <p>{{ feature.description }}</p>
-                }
-                @if (feature.benefit) {
-                  <p>{{ feature.benefit }}</p>
-                }
-                <button type="button" (click)="prompt.set('What is ' + feature.label + '?')">
-                  Ask about {{ feature.label }}
-                </button>
-                @if (feature.tutorialId; as tutorialId) {
-                  <button
-                    class="anv-primary"
-                    type="button"
-                    (click)="startWorkflow(feature.id, tutorialId, 'demo')"
-                  >
-                    Run tutorial demo
-                  </button>
-                }
-                @for (workflow of feature.workflows; track workflow.id) {
-                  <details class="anv-workflow-details">
-                    <summary>{{ workflow.label }}</summary>
-                    @if (workflow.description) {
-                      <p>{{ workflow.description }}</p>
-                    }
-                    <ol>
-                      @for (step of workflow.steps; track step.id) {
-                        <li>{{ step.instruction }}</li>
-                      }
-                    </ol>
-                    @if (workflow.expectedResult) {
-                      <p><strong>Expected result</strong> {{ workflow.expectedResult }}</p>
-                    }
-                    @if (workflowEnabled()) {
-                    <div class="anv-actions">
-                      <button
-                        type="button"
-                        (click)="startWorkflow(feature.id, workflow.id, 'guide')"
-                      >
-                        Start guide
-                      </button>
-                      @if (workflow.canRun) {
-                        <button
-                          class="anv-primary"
-                          type="button"
-                          (click)="startWorkflow(feature.id, workflow.id, 'demo')"
-                        >
-                          Run workflow
-                        </button>
-                      }
-                    </div>
-                    }
-                  </details>
-                }
-              </details>
-            }
+            <h3>Top 5 newest features</h3>
+            <div class="anv-top-features">
+              @for (feature of topFeatures(context); track feature.id) {
+                <article class="anv-top-feature">
+                  <div>
+                    <strong>{{ feature.label }}</strong>
+                    @if (feature.description) { <p>{{ feature.description }}</p> }
+                  </div>
+                  <button type="button" [attr.aria-label]="'Add ' + feature.label + ' to question'"
+                    (click)="addFeatureToPrompt(feature.label)">+</button>
+                </article>
+              }
+            </div>
           }
           @if (context.controls.length) {
             <h3>Controls on this screen</h3>
@@ -262,7 +221,7 @@
               }
             </ul>
           }
-        </details>
+        </section>
       }
     }
   </dialog>

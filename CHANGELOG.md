@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.12 - 2026-12-14
+
+- Add provider-first configured navigation so backend GPT decides every new host request while the local catalogue only authorizes known controls and workflows.
+- Add bounded post-click walkthrough pacing for natural transitions while retaining prefetched narration.
+- Treat ambiguous or misspelled requests as an in-composer Navigator conversation instead of an error state.
+- Replace the collapsed feature browser with a visible, light-themed list of the five newest features whose add buttons compose a request.
+
+## 1.0.11 - 2026-12-14
+
+- Verify and retain next/final narration prefetching, including direct cache-consumption coverage.
+- Require an authorized open patient chart before exposing the EHR live AI Scribe walkthrough, and verify that it stops on the Transcribe control without starting microphone capture.
+
+## 1.0.10 - 2026-12-14
+
+- Prefetch the next spoken demo instruction and final result to reduce pauses after verified actions.
+
 ## 1.0.9 - 2026-12-14
 
 - Repackage the consolidated GPT, Deepgram audio and Playwright integrations for the EHR host after completing its AI Scribe preview registration.

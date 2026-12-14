@@ -246,6 +246,24 @@ describe('Auto Navigator public integration', () => {
     });
   });
 
+  it('handles an ambiguous misspelling as an in-composer conversation', async () => {
+    const brain = vi.fn<NavigatorBrainProvider['explain']>(async () => ({
+      intent: 'clarification',
+      explanation: 'Did you mean AI Scribe? Tell me whether you want an overview or a walkthrough.',
+    }));
+    const mock = await setup({ brain: { explain: brain }, defaultMode: 'guide' });
+
+    await mock.explain('ai scrb', 'guide');
+    mock.fixture.detectChanges();
+    const root = (mock.fixture.nativeElement as HTMLElement).shadowRoot!;
+
+    expect(mock.component.assistantReply()).toContain('Did you mean AI Scribe?');
+    expect(root.querySelector('.anv-assistant-reply')?.textContent).toContain('walkthrough');
+    expect(root.querySelector('.anv-notice')).toBeNull();
+    expect(root.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('');
+    expect(mock.bridge.execute).not.toHaveBeenCalled();
+  });
+
   it('uses activeAs explainer without navigating or executing a workflow', async () => {
     const brain = vi.fn<NavigatorBrainProvider['explain']>(async (input) => ({
       intent: 'explanation', featureId: input.features[0]?.id, explanation: 'Approved explanation.',
@@ -643,9 +661,12 @@ describe('Auto Navigator public integration', () => {
     const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
     await explain('Where is the internal queue?', 'guide');
     fixture.detectChanges();
-    const ready = root.querySelector<HTMLButtonElement>('section[aria-label="Screen guide setup"] button')!;
-    expect(root.querySelector('dialog')).toBeNull();
-    expect(ready.textContent).toContain('Continue');
+    const ready = root.querySelector<HTMLButtonElement>('.anv-actions button')!;
+    expect(root.querySelector('dialog')).not.toBeNull();
+    expect(root.querySelector('.anv-assistant-reply')?.textContent).toContain(
+      'I could not find that feature.',
+    );
+    expect(ready.textContent).toContain('Guide me on this screen');
     region.innerHTML = `
       <section id="queue">
         <button type="button" role="tab">Synthetic private record title</button>
@@ -657,6 +678,12 @@ describe('Auto Navigator public integration', () => {
     const click = vi.fn();
     activeRoot!.addEventListener('click', click);
     ready.click();
+    fixture.detectChanges();
+    const start = root.querySelector<HTMLButtonElement>(
+      'section[aria-label="Screen guide setup"] button',
+    )!;
+    expect(start.textContent).toContain('Continue');
+    start.click();
     fixture.detectChanges();
     expect(root.querySelector('.anv-highlight')).not.toBeNull();
     expect(root.querySelector('.anv-caption')?.textContent).toContain('switches to another view');
@@ -674,7 +701,7 @@ describe('Auto Navigator public integration', () => {
     expect(brain.explain).toHaveBeenCalledOnce();
     expect(bridge.execute).not.toHaveBeenCalled();
     expect(bridge.cancel).not.toHaveBeenCalled();
-    expect(voice).not.toHaveBeenCalled();
+    expect(voice).toHaveBeenCalledTimes(1);
   });
 
   it('shows the OpenAI key error and stays inactive without a brain provider', async () => {
@@ -905,7 +932,7 @@ describe('Auto Navigator public integration', () => {
 
     component.prompt.set('Generate clinical notes');
     await component.explain('demo');
-    expect(component.notice()).toContain('could not match');
+    expect(component.assistantReply()).toContain('could not match');
     expect(bridge.execute).not.toHaveBeenCalled();
   });
 
@@ -967,14 +994,14 @@ describe('Auto Navigator public integration', () => {
         const root = (fixture.nativeElement as HTMLElement).shadowRoot!;
         await vi.waitFor(() => {
           fixture.detectChanges();
-          expect(root.querySelector('.anv-workflow-details ol')?.textContent).toContain(
-            'Open the lead form.',
-          );
+          expect(root.querySelector('button[aria-label="Add Leads to question"]')).not.toBeNull();
         });
-        expect(root.querySelector('.anv-workflow-details')?.textContent).toContain(
-          'The lead is saved.',
+        root.querySelector<HTMLButtonElement>('button[aria-label="Add Leads to question"]')!.click();
+        fixture.detectChanges();
+        expect(root.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe(
+          'Show me how to use Leads',
         );
-        root.querySelector<HTMLButtonElement>('.anv-workflow-details .anv-primary')!.click();
+        void runWorkflow('demo', 'leads', 'add-lead');
       }
       await vi.waitFor(() => expect(component.confirmation()).toBe('Save this lead?'));
       fixture.detectChanges();
@@ -1152,11 +1179,15 @@ describe('Auto Navigator public integration', () => {
         explanation: 'AI Scribe prepares a synthetic draft for review.',
       })),
     };
-    const { bridge, component, explain, voice, fixture } = await setup({
+    const { bridge, component, explain, voice, fixture, playback } = await setup({
       catalogue: knowledge,
       defaultMode: 'guide',
       display: { presentation: { demoOnExplain: true } },
       brain,
+    });
+    playback.mockImplementation(function (this: HTMLMediaElement) {
+      setTimeout(() => this.dispatchEvent(new Event('ended')), 0);
+      return Promise.resolve();
     });
     component.open();
     fixture.detectChanges();
@@ -1173,6 +1204,7 @@ describe('Auto Navigator public integration', () => {
       'AI Scribe gives you a draft to review in Maximus.',
     ]);
     expect(voice.mock.invocationCallOrder[0]).toBeLessThan(bridge.execute.mock.invocationCallOrder[0]);
+    expect(voice.mock.invocationCallOrder[2]).toBeLessThan(bridge.execute.mock.invocationCallOrder[0]);
     expect(voice.mock.invocationCallOrder[3]).toBeGreaterThan(
       bridge.waitForCompletion.mock.invocationCallOrder[0],
     );

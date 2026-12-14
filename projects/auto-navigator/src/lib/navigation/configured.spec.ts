@@ -284,6 +284,25 @@ it('uses the authenticated discovery endpoint for requests outside the host cata
   }
 });
 
+it('can require backend AI decisions even for an exact registered catalogue command', async () => {
+  const fetchMock = vi.fn(async () => Response.json({ intent: 'workflow', featureId: 'new-record',
+    workflowId: 'demo-new-record', proposedStepIds: ['open'] }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const config = createEhrNavigator({ document, applicationName: 'Maximus EHR', isAuthenticated: () => true,
+      providerFirst: true, catalogue: { workflows: { demos: [sample] } },
+    });
+    await expect(config.providers!.brain!.explain({ request: 'Show me New record', mode: 'demo',
+      applicationName: 'Maximus EHR', context: {}, features: [],
+    }, new AbortController().signal)).resolves.toMatchObject({
+      intent: 'workflow', featureId: 'new-record', workflowId: 'demo-new-record',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('approves an exact demo from the host registry even when manual knowledge is configured', async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);

@@ -39,6 +39,7 @@ const catalogue: NavigatorKnowledge = {
       name: 'Leads',
       description: 'Use a sample lead to test the Add Lead workflow.',
       permission,
+      presentation: { demoWorkflowId: 'add-lead' },
       location: { screenId, controlId: openLead },
       workflows: [
         {
@@ -144,6 +145,7 @@ export function provideNavigatorSmoke(voiceInput = false, recordingTarget?: stri
     voiceCall: voiceInput,
     voiceCallGreeting: voiceInput ? 'Hi! Which feature would you like me to show you?' : undefined,
     recordingTarget,
+    presentation: { demoOnExplain: true },
     providers: createNavigatorHttpProviders({ voiceInput }),
   }));
 }

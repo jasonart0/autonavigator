@@ -1,6 +1,6 @@
 {
   "name": "auto-navigator",
-  "version": "1.0.9",
+  "version": "1.0.12",
   "scripts": {
     "ng": "ng",
     "build": "ng build && node tools/copy-package-files.mjs",

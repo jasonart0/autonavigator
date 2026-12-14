@@ -42,6 +42,7 @@ interface WalkthroughSession {
   verified?(stepId: string): void;
   navigationProgress?(progress: NavigatorNavigationProgress): void;
   prefetch?(text: string): void;
+  stepPauseMs?: number;
 }
 
 export async function runWalkthrough(
@@ -78,9 +79,13 @@ export async function runWalkthrough(
       }
       if (auto) {
         const selectedWorkflow = feature.workflows?.find(({ id }) => id === action.workflowId) || workflow;
-        const upcoming = selectedWorkflow.steps[action.stepIndex + 1];
-        const prepare = upcoming?.risk === 'read' && upcoming.allowDemo && upcoming.instruction !== step.instruction
-          ? () => session.prefetch?.(upcoming.instruction) : undefined;
+        const nextStep = selectedWorkflow.steps[action.stepIndex + 1];
+        const upcoming = nextStep
+          ? nextStep.risk === 'read' && nextStep.allowDemo ? nextStep.instruction : undefined
+          : safeText(selectedWorkflow.expectedResult) || 'The host verified all workflow steps.';
+        const prepare = upcoming && upcoming !== step.instruction
+          ? () => session.prefetch?.(upcoming)
+          : undefined;
         await session.say(step.instruction, true, prepare, true);
       }
       await session.whenReady(() => session.setPhase('waiting'));
@@ -137,6 +142,7 @@ export async function runWalkthrough(
       session.refresh?.();
       await session.whenReady(() => session.setPhase('waiting'));
       await observeCompletion(session, feature, action);
+      if (session.stepPauseMs) await monitorDelay(session.stepPauseMs, signal);
     },
   });
   for (const id of result.completedStepIds) {

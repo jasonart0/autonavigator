@@ -508,8 +508,10 @@ export interface NavigatorConfig {
   features?: Readonly<Record<string, boolean>>;
   locale?: string;
   preferredLanguage?: string;
-  /** Prepare one upcoming verified line for non-streaming voice providers. */
+  /** Prefetch upcoming walkthrough narration for non-streaming voice providers; enabled by default. */
   prefetchNarration?: boolean;
+  /** Pause after a verified walkthrough click before presenting the next step. */
+  walkthroughStepPauseMs?: number;
   branding?: { primaryColor?: string; darkColor?: string; logoUrl?: string };
   /** `guide` remains accepted as a deprecated alias for the `test` strategy. */
   defaultMode?: NavigatorMode;

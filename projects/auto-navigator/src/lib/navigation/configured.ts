@@ -77,6 +77,8 @@ export interface NavigatorConfiguredOptions extends Omit<NavigatorConfig, 'hostB
   manualNavigation?: Pick<NavigatorHostBridge, 'describeManualNavigationControl' | 'executeManualNavigation'>;
   /** Keep source-based help for features outside the three config lists. Defaults to true. */
   discover?: boolean;
+  /** Ask the authenticated backend AI before applying local catalogue command matching. */
+  providerFirst?: boolean;
   voice?: boolean;
 }
 
@@ -216,7 +218,7 @@ function entriesFor(options: NavigatorConfiguredOptions) {
 export function createConfiguredNavigator(options: NavigatorConfiguredOptions): NavigatorConfig {
   const { document, demos, explainers, combos, isAuthenticated, hasPermission, headers,
     onAccessChanged, onKnowledgeChanged, showPreview, canShowPreview, readHelpModule, manualNavigation,
-    discover = true, voice = true, ...ui } = options;
+    discover = true, providerFirst = false, voice = true, ...ui } = options;
   const entries = entriesFor(options);
   const endpoint = navigatorApiPath(ui.apiEndpoint);
   const base = createNavigatorProjectBridge({ endpoint, isAuthenticated, onAccessChanged, headers });
@@ -387,6 +389,7 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           const askHost = () => transport.brain.explain({ ...input, context: {
             ...input.context, moduleName: safeText(readHelpModule?.(), 120),
           } }, signal);
+          if (providerFirst && discover && !selection) return askHost();
           const innerOverview = /\b(?:all|every|inner|nested|sab|sare|saare|tamam)\s+(?:(?:inner|nested)\s+)?(?:tabs|views|sections|options|features)\b/i.test(input.request);
           if (!selection && discover && innerOverview) return askHost();
           if (!entry && !selection && !exact.length) {

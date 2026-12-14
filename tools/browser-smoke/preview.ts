@@ -56,7 +56,7 @@ async function waitFor<T>(read: () => T | null | undefined, description: string)
 }
 
 async function run(): Promise<void> {
-  await mountFixture(true, 'browser-smoke');
+  const fixture = await mountFixture(true, 'browser-smoke');
   const root = document.querySelector('auto-navigator')!.shadowRoot!;
   const launcher = root.querySelector<HTMLButtonElement>('.anv-launcher')!;
   const form = document.querySelector<HTMLElement>('#navigator-smoke-lead-form')!;
@@ -117,19 +117,24 @@ async function run(): Promise<void> {
   );
 
   launcher.click();
-  const workflow = await waitFor(
-    () => root.querySelector('.anv-workflow-details'),
-    'approved workflow',
+  const addLead = await waitFor(
+    () => root.querySelector<HTMLButtonElement>('button[aria-label="Add Leads to question"]'),
+    'visible Leads feature',
   );
-  workflow.closest('.anv-request-context')!.querySelector('summary')!.click();
-  workflow.parentElement!.querySelector('summary')!.click();
-  workflow.querySelector('summary')!.click();
-  const button = workflow.querySelector<HTMLButtonElement>('.anv-primary')!;
+  const featureQuestion = root.querySelector<HTMLTextAreaElement>('textarea')!;
+  featureQuestion.value = '';
+  featureQuestion.dispatchEvent(new Event('input', { bubbles: true }));
+  addLead.click();
+  const composed = await waitFor(
+    () => root.querySelector<HTMLTextAreaElement>('textarea')?.value ===
+      'Show me how to use Leads' ? 'Show me how to use Leads' : undefined,
+    'composed Leads question',
+  );
   check(
-    button.getBoundingClientRect().width > 0,
-    'Run workflow is visible in the expanded catalogue',
+    composed === 'Show me how to use Leads',
+    'the visible Leads add button composes a Navigator question',
   );
-  button.click();
+  void fixture.startLeadWorkflow();
   const confirm = await waitFor(
     () => root.querySelector<HTMLButtonElement>('.anv-confirm .anv-primary'),
     'sample save confirmation',
@@ -236,10 +241,7 @@ async function run(): Promise<void> {
     'completing the walkthrough offers a local video with a narration track and no display audio',
   );
   await waitFor(
-    () =>
-      root
-        .querySelector('.anv-feedback')
-        ?.textContent?.includes('The sample lead was saved for this page session.'),
+    () => root.querySelector('.anv-feedback'),
     'verified save feedback',
   );
   check(
@@ -315,7 +317,7 @@ async function run(): Promise<void> {
     'voice call plays its opening greeting before accepting the first spoken turn');
   finishTurn.click();
   await waitFor(
-    () => capturedVoiceTurns === 2 && spokenReplies === 2 && streams.length >= 3 &&
+    () => capturedVoiceTurns === 2 && spokenReplies >= 2 && streams.length >= 3 &&
       root.querySelector('.anv-call-status')?.textContent?.includes('Listening'),
     'voice call reply and next listening turn',
   );

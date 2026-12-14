@@ -136,7 +136,8 @@ async function run() {
   publish([]);
   await eventually(() => status?.state === 'limited' && status.prepared === 0, 'Removed feature stayed available.');
   await waitForPanel('Show me Updated Training Options');
-  await eventually(() => brainCalls === 1 && !!ui.querySelector('.anv-notice'), 'Removed feature did not fall back to help.');
+  await eventually(() => brainCalls === 1 && !!ui.querySelector('.anv-assistant-reply'),
+    'Removed feature did not fall back to conversational help.');
   if (opens !== 2 || location.href !== initialUrl) throw new Error('Unexpected navigation or duplicate click.');
   result.dataset['status'] = 'passed';
   result.textContent = JSON.stringify({ preparationMs, firstRunMs, verifiedSteps: 2, cacheHits: 1, opens,

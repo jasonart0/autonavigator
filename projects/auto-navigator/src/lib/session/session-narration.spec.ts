@@ -28,3 +28,26 @@ it('advances text-only demo steps sooner than regular explanations', async () =>
     vi.useRealTimers();
   }
 });
+
+it('reuses prefetched narration instead of requesting the same audio after an action', async () => {
+  const phase = signal<SessionPhase>('thinking');
+  const synthesize = vi.fn(async () => new Blob(['voice'], { type: 'audio/mpeg' }));
+  const session = new AbortController().signal;
+  const narration = new SessionNarration(document, phase, { synthesize });
+  const playback = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+    queueMicrotask(() => this.dispatchEvent(new Event('ended')));
+    return Promise.resolve();
+  });
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  try {
+    narration.prefetch('The workflow is complete.', session);
+    await Promise.resolve();
+    await narration.say('The workflow is complete.', false, session,
+      <T>(operation: () => T) => Promise.resolve(operation()));
+    expect(synthesize).toHaveBeenCalledOnce();
+    expect(playback).toHaveBeenCalledOnce();
+  } finally {
+    playback.mockRestore();
+    pause.mockRestore();
+  }
+});

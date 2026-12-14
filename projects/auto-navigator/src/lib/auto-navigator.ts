@@ -202,6 +202,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected readonly offeredWorkflow = signal<(WorkflowSelection & { demo: boolean }) | null>(null);
   protected readonly canReplay = signal(false);
   readonly notice = signal('');
+  readonly assistantReply = signal('');
   readonly qaReport = signal<NavigatorQaReport | null>(null);
   protected readonly qaDetails = signal(false);
   protected readonly qaNotice = signal('');
@@ -359,6 +360,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.feedback.set(false);
     this.screenGuidePending.set(false);
     this.notice.set(this.providers?.brain ? '' : missingBrainMessage);
+    this.assistantReply.set('');
     this.modal.set(true);
     if (this.providers?.brain) void this.loadRequestContext();
   }
@@ -370,6 +372,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.stop();
     this.dismissRequest();
     this.feedback.set(false);
+    this.assistantReply.set('');
   }
 
   protected async startVoiceCall(): Promise<void> {
@@ -611,6 +614,19 @@ export class AutoNavigatorComponent implements OnDestroy {
     }
   }
 
+  protected topFeatures(context: RequestContext): RequestContext['features'] {
+    return context.features.slice(-5).reverse();
+  }
+
+  protected addFeatureToPrompt(label: string): void {
+    const feature = safeText(label, 120);
+    if (!feature) return;
+    this.prompt.update((current) => {
+      const value = safeText(current, 500);
+      return safeText(value ? `${value} ${feature}` : `Show me how to use ${feature}`, 500) ?? current;
+    });
+  }
+
   private clearRequestContext(): void {
     this.requestContextLoad?.abort();
     this.requestContextLoad = undefined;
@@ -680,6 +696,7 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.dismissRequest();
     this.feedback.set(false);
     this.narration.set('');
+    this.assistantReply.set('');
     this.presentationRecap.set('');
     this.manualSources.set([]);
     this.manualExpected.set(false);
@@ -752,16 +769,16 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (decision?.intent === 'clarification' || decision?.intent === 'unsupported') {
         const message = safeText(decision.explanation, this.liveNavigationOnly ? 240 : undefined) ||
           'Which feature or task did you mean?';
-        if (!this.liveNavigationOnly && decision.intent === 'unsupported' && !selection && !topics.length && mode !== 'demo' &&
-            !/\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(request) &&
-            this.screenGuideAvailable() && !this.voiceCall()) {
+        this.previousIntent = decision.intent;
+        if (this.voiceCall()) await this.speakCallLine(message);
+        else {
+          if (this.voiceEnabled()) await this.say(run, message, false);
           this.stop();
-          this.offerScreenGuide(message);
-        } else if (this.voiceCall()) {
-          this.stop();
-          this.notice.set(message);
-        } else {
-          this.fail(message);
+          this.prompt.set('');
+          this.notice.set('');
+          this.assistantReply.set(message);
+          this.modal.set(true);
+          void this.loadRequestContext();
         }
         return;
       }
@@ -1043,7 +1060,10 @@ export class AutoNavigatorComponent implements OnDestroy {
               this.voiceNotice.set('The host assistant could not explain the latest result.'),
             refresh: () => run.observation?.refresh(),
             refreshTarget: (location) => this.setTarget(location, false),
-            prefetch: config.prefetchNarration ? (text) => this.sessionNarration.prefetch(text, run.controller.signal) : undefined,
+            prefetch: config.prefetchNarration !== false
+              ? (text) => this.sessionNarration.prefetch(text, run.controller.signal)
+              : undefined,
+            stepPauseMs: Math.max(0, Math.min(2000, config.walkthroughStepPauseMs ?? 0)),
             verified: (id) => {
               const coverage = run.coverage!;
               run.coverage = { ...coverage,

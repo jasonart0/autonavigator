@@ -193,6 +193,26 @@ p {
   margin-bottom: 8px;
   font-weight: 650;
 }
+.anv-assistant-reply {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--anv-primary) 22%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--anv-primary) 7%, white);
+  color: var(--anv-dark);
+}
+.anv-assistant-reply strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--anv-primary);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.anv-assistant-reply p {
+  margin: 0;
+  line-height: 1.45;
+}
 .anv-visually-hidden {
   position: absolute;
   width: 1px;
@@ -275,14 +295,8 @@ textarea:focus {
 }
 .anv-request-context {
   margin-top: 14px;
-}
-.anv-request-context > summary {
-  color: var(--anv-primary);
-  cursor: pointer;
-  font-weight: 650;
-}
-.anv-request-context[open] > summary {
-  margin-bottom: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e9f0;
 }
 .anv-request-screen {
   display: flex;
@@ -312,34 +326,52 @@ textarea:focus {
   max-width: 100%;
   padding: 4px 8px;
 }
-.anv-feature-details,
-.anv-workflow-details {
-  margin-bottom: 8px;
-  padding: 8px 10px;
-  border: 1px solid #d8e2ed;
-  border-radius: 9px;
+.anv-top-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+.anv-top-feature {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid #edf1f5;
+}
+.anv-top-feature div { min-width: 0; }
+.anv-top-feature strong {
+  display: block;
+  color: var(--anv-dark);
   overflow-wrap: anywhere;
 }
-.anv-feature-details summary {
-  cursor: pointer;
-  font-weight: 650;
+.anv-top-feature p {
+  display: -webkit-box;
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--anv-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-.anv-feature-details summary:focus-visible {
-  outline: 2px solid var(--anv-primary);
-  outline-offset: 2px;
+.anv-top-feature > button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #d7e0e9;
+  border-radius: 50%;
+  color: var(--anv-primary);
+  background: white;
+  font-size: 23px;
+  line-height: 1;
 }
-.anv-feature-details > button + .anv-workflow-details {
-  margin-top: 8px;
-}
-.anv-workflow-details:last-child {
-  margin-bottom: 0;
-}
-.anv-workflow-details ol {
-  margin: 8px 0;
-  padding-inline-start: 24px;
-}
-.anv-workflow-details li + li {
-  margin-top: 4px;
+.anv-top-feature > button:hover {
+  border-color: var(--anv-primary);
+  background: var(--anv-soft);
 }
 .anv-explain {
   box-sizing: border-box;
@@ -790,6 +822,9 @@ textarea:focus {
   }
   .anv-toolbar-icon {
     width: 32px;
+  }
+  .anv-top-features {
+    grid-template-columns: 1fr;
   }
 }
 @media (prefers-reduced-motion: reduce) {
