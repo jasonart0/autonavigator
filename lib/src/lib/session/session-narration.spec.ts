@@ -53,3 +53,14 @@ it('reuses prefetched narration instead of requesting the same audio after an ac
     pause.mockRestore();
   }
 });
+
+it('reports when the host explicitly denies workflow narration', async () => {
+  const phase = signal<SessionPhase>('thinking');
+  const error = Object.assign(new Error('Host denied narration.'), { code: 'NAVIGATOR_FORBIDDEN' });
+  const narration = new SessionNarration(document, phase, {
+    synthesize: vi.fn().mockRejectedValue(error),
+  });
+  await narration.say('Open the Scheduler.', false, new AbortController().signal,
+    <T>(operation: () => T) => Promise.resolve(operation()));
+  expect(narration.notice()).toBe('The host did not authorize voice narration for this step.');
+});

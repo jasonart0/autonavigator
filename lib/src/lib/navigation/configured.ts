@@ -354,15 +354,19 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
       const revision = completionRevisions.get(key) || 0;
       if (revision !== action.previousRevision || pendingCompletions.has(key))
         throw new Error('The action completion context is stale.');
-      if (step.opens && target(demo, step.opens))
-        throw new Error('The expected destination was already visible before this action.');
+      if (step.opens && target(demo, step.opens)) {
+        pendingCompletions.set(key, { ...action });
+        return;
+      }
       const control = target(demo, step.target);
       if (!control || control.matches(':disabled, [aria-disabled="true"], button[type="submit"], input[type="submit"], button[type="reset"]') ||
           (control instanceof HTMLButtonElement && control.form && control.type !== 'button') ||
           (ui.liveNavigationOnly && finalizesDemo(control)))
         throw new Error('The approved navigation control is unavailable.');
-      if (control.matches('[role="tab"][aria-selected="true"]'))
-        throw new Error('The approved navigation control is already selected.');
+      if (control.matches('[role="tab"][aria-selected="true"]')) {
+        pendingCompletions.set(key, { ...action });
+        return;
+      }
       if (step.opens?.scope === 'dialog' && demo.dialog &&
           find(document, { selector: demo.dialog.selector, first: true }))
         throw new Error('Another dialog is already open.');

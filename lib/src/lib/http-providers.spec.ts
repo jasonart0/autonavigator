@@ -70,3 +70,12 @@ it.each([
   const { signal } = new AbortController();
   await expect(createNavigatorHttpProviders().brain.explain(input, signal)).rejects.toMatchObject({ code });
 });
+
+it('preserves host speech authorization failures for truthful narration status', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+    { code: 'NAVIGATOR_FORBIDDEN' }, { status: 403 },
+  )));
+  await expect(createNavigatorHttpProviders().voice.synthesize(
+    { text: 'Open the Scheduler.' }, new AbortController().signal,
+  )).rejects.toMatchObject({ code: 'NAVIGATOR_FORBIDDEN' });
+});

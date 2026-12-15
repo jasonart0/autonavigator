@@ -1,6 +1,7 @@
 import { signal, type WritableSignal } from '@angular/core';
 import { canStreamAudio, collectAudio, playAudio } from './audio';
 import type { NavigatorVoiceProvider } from '../core/contracts';
+import { providerErrorCode } from '../core/provider-errors';
 import { safeText } from '../core/policy';
 import { bounded } from '../core/runtime';
 
@@ -130,12 +131,15 @@ export class SessionNarration {
             );
             await whenReady(() => this.phase.set('waiting'));
             return;
-          } catch {
+          } catch (error) {
             session.throwIfAborted();
             if (controller.signal.reason === pausedPlayback) continue;
             if (progressive && !signal.aborted && position.seconds === 0) continue;
-            if (!signal.aborted)
-              this.notice.set('Voice is unavailable. The explanation is shown as text.');
+            if (!signal.aborted) this.notice.set(
+              providerErrorCode(error) === 'NAVIGATOR_FORBIDDEN'
+                ? 'The host did not authorize voice narration for this step.'
+                : 'Voice is unavailable. The explanation is shown as text.',
+            );
             break;
           } finally {
             if (this.playback === controller) this.stop();
