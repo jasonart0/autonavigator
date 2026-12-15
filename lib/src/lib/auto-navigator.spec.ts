@@ -76,6 +76,7 @@ async function setup(
     sensitive?: boolean;
     catalogue?: NavigatorKnowledge;
     defaultMode?: NavigatorMode;
+    loadKnowledgeGate?: Promise<void>;
     manualNavigation?: Pick<NavigatorHostBridge, 'describeManualNavigationControl' | 'executeManualNavigation'>;
     onKnowledgeChanged?: NavigatorHostBridge['onKnowledgeChanged'];
     display?: Pick<
@@ -105,7 +106,10 @@ async function setup(
     isAuthenticated: vi.fn(() => true),
     hasPermission: vi.fn((_permission: string) => permitted),
     sanitizeRequest: vi.fn((request: string) => request.trim()),
-    loadKnowledge: vi.fn<NavigatorHostBridge['loadKnowledge']>(async () => knowledge),
+    loadKnowledge: vi.fn<NavigatorHostBridge['loadKnowledge']>(async () => {
+      await options.loadKnowledgeGate;
+      return knowledge;
+    }),
     readContext: () => ({ screenId, visibleControlIds: ['draft', 'unregistered-record'] }),
     getControl: vi.fn((id: string) => region.querySelector<HTMLElement>('#' + id)),
     navigate: vi.fn(async (id: string) => {
@@ -219,6 +223,23 @@ afterEach(() => {
 });
 
 describe('Auto Navigator public integration', () => {
+  it('preloads knowledge without blocking initialization and shares the in-flight discovery with a prompt', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const mock = await setup({ loadKnowledgeGate: gate });
+    const status = mock.component.knowledgePreparationStatus();
+    expect(status?.state).toBe('initializing');
+    await vi.waitFor(() => expect(mock.bridge.loadKnowledge).toHaveBeenCalledOnce());
+
+    const request = mock.explain('Show me AI Scribe', 'demo');
+    expect(mock.bridge.loadKnowledge).toHaveBeenCalledOnce();
+    release();
+    await request;
+
+    expect(mock.bridge.loadKnowledge).toHaveBeenCalledOnce();
+    expect(mock.component.knowledgePreparationStatus()).toMatchObject({ state: 'ready', prepared: 1 });
+  });
+
   it('never executes a workflow whose indexed feature is unavailable', async () => {
     const unavailable = structuredClone(catalogue);
     unavailable.features[0].status = 'unavailable';
@@ -704,7 +725,7 @@ describe('Auto Navigator public integration', () => {
     expect(voice).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the OpenAI key error and stays inactive without a brain provider', async () => {
+  it('prepares host knowledge but stays inactive without a brain provider', async () => {
     const { bridge, component, explain, runWorkflow } = await setup({ brain: false });
     const started = vi.fn();
     component.sessionStarted.subscribe(started);
@@ -712,7 +733,7 @@ describe('Auto Navigator public integration', () => {
     await runWorkflow('demo');
     expect(component.notice()).toContain('Navigator intelligence is not configured');
     expect(component.canExplain()).toBe(false);
-    expect(bridge.loadKnowledge).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(bridge.loadKnowledge).toHaveBeenCalledOnce());
     expect(bridge.navigate).not.toHaveBeenCalled();
     expect(bridge.execute).not.toHaveBeenCalled();
     expect(started).not.toHaveBeenCalled();
@@ -1158,7 +1179,8 @@ describe('Auto Navigator public integration', () => {
       const reply = voice.mock.calls.findIndex(([speech]) => speech.text === 'You can review the draft.');
       expect(reply).toBeGreaterThanOrEqual(0);
       expect(voice.mock.invocationCallOrder[reply]).toBeLessThan(bridge.execute.mock.invocationCallOrder[0]);
-      expect(brain.explain).toHaveBeenCalledTimes(2);
+      expect(brain.explain).toHaveBeenCalledOnce();
+      expect(brain.explain.mock.calls[0][0].request).toContain('draft?');
     } finally {
       component.close();
       listen.mockRestore();
@@ -1259,14 +1281,12 @@ describe('Auto Navigator public integration', () => {
 
     const input = reply.mock.calls[0][0];
     expect(input.selectedWorkflow).toBeUndefined();
-    expect(input.features).toHaveLength(60);
+    expect(input.features.length).toBeLessThanOrEqual(12);
     expect(input.features.some(({ id }) => id === 'module-restricted')).toBe(false);
     expect(input.features[0]).toMatchObject({ id: 'module-scheduler', moduleNames: ['Scheduler'] });
     expect(input.features[0].workflows).toEqual([]);
     expect(input.features[0].hasLocation).toBe(false);
-    expect(input.features.find(({ id }) => id === 'scribe')?.workflows[0]?.instructions).toEqual([
-      'Generate the synthetic note.',
-    ]);
+    expect(input.features.some(({ id }) => id === 'scribe')).toBe(false);
     expect(component.narration()).toBe('Scheduler manages appointments.');
     expect(bridge.navigate).not.toHaveBeenCalled();
     expect(bridge.execute).not.toHaveBeenCalled();

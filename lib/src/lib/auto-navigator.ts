@@ -25,6 +25,8 @@ import type {
   NavigatorKnowledge,
   NavigatorLocation,
   NavigatorMode,
+  NavigatorPreparationOptions,
+  NavigatorPreparationStatus,
 } from './core/contracts';
 import { NAVIGATOR_CONFIG, NAVIGATOR_RUNTIME } from './core/provider';
 import { navigatorExecutionStrategy } from './core/infrastructure';
@@ -56,6 +58,7 @@ interface Run {
   mode: NavigatorMode;
   controller: AbortController;
   started?: boolean;
+  performanceReported?: boolean;
   local?: boolean;
   observation?: ReturnType<typeof observeNavigatorControls>;
   coverage?: NavigatorCoverage;
@@ -97,6 +100,7 @@ function executionExplanation(
 export class AutoNavigatorComponent implements OnDestroy {
   readonly coverageChanged = output<NavigatorCoverage>();
   readonly navigationProgressChanged = output<NavigatorNavigationProgress>();
+  readonly knowledgePreparationChanged = output<NavigatorPreparationStatus>();
   readonly testReportChanged = output<NavigatorAutomatedTestReport>();
   readonly qaReportChanged = output<NavigatorQaReport>();
   readonly qaHistoryChanged = output<NavigatorQaHistorySnapshot>();
@@ -127,10 +131,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly host = this.runtime?.workflows.host ?? this.config?.hostBridge;
   private readonly security = this.runtime?.security ?? new NavigatorSecurityPolicy(this.config?.environment);
-  private readonly preparation = this.host && this.config?.preparation
-    ? new NavigatorPreparation(this.host, this.config.preparation,
-      (signal) => bounded(signal, (cancel) => this.loadCatalogue(cancel)))
-    : undefined;
+  private readonly preparation?: NavigatorPreparation;
   private readonly requestDialog = viewChild<ElementRef<HTMLDialogElement>>('requestDialog');
   private readonly providers = this.config?.providers;
   protected readonly hasVoice = computed(() => this.voiceEnabled() && !!this.providers?.voice);
@@ -147,6 +148,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected readonly voiceCall = signal(false);
   protected readonly callLine = signal('');
   protected readonly toolbarPosition = signal<{ x: number; y: number } | null>(null);
+  readonly knowledgePreparationStatus = signal<NavigatorPreparationStatus | undefined>(undefined);
   private callAudio?: AudioContext;
   private callSpeechAbort?: AbortController;
   protected readonly microphone = new NavigatorMicrophone(() => this.deviceSelectionEnabled());
@@ -171,6 +173,7 @@ export class AutoNavigatorComponent implements OnDestroy {
   private previousIntent?: NavigatorBrainDecision['intent'];
   private lastRun?: { request: string; mode: NavigatorMode; topics: readonly string[];
     selection?: WorkflowSelection; moduleUnavailable?: readonly string[] };
+  private discoveryRequests = 0;
   private target?: NavigatorLocation;
   private demoTarget?: HTMLElement;
   protected readonly workflowEnabled = computed(() => this.executionStrategy().allowsWorkflows);
@@ -268,6 +271,25 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   constructor() {
     if (!this.browser || !this.host) return;
+    const configuredPreparation = this.config?.preparation;
+    const defaultRevision = () => [
+      this.document.location?.origin || 'unknown-origin',
+      this.config?.applicationName || 'application',
+      this.config?.apiEndpoint || '/api/navigator',
+      AUTO_NAVIGATOR_VERSION,
+    ].join(':');
+    const preparationOptions: NavigatorPreparationOptions = {
+      revision: configuredPreparation?.revision ?? defaultRevision,
+      maxAgeMs: configuredPreparation?.maxAgeMs ?? 30_000,
+      ...(configuredPreparation?.store ? { store: configuredPreparation.store } : {}),
+      onStatus: (status) => {
+        configuredPreparation?.onStatus?.(status);
+        this.knowledgePreparationStatus.set(status);
+        this.knowledgePreparationChanged.emit(status);
+      },
+    };
+    this.preparation = new NavigatorPreparation(this.host, preparationOptions,
+      (signal) => bounded(signal, (cancel) => this.loadCatalogue(cancel)));
     effect(() => {
       if (this.modal() && this.deviceSelectionEnabled() && (this.hasMicrophone() || this.canCall()))
         void this.microphone.refreshDevices();
@@ -676,6 +698,9 @@ export class AutoNavigatorComponent implements OnDestroy {
       this.notice.set('Use a short request without private information.');
       return;
     }
+    const requestStarted = globalThis.performance.now();
+    const discoveryRequestsAtStart = this.discoveryRequests;
+    let gptLatencyMs = 0;
     const run: Run = {
       id: globalThis.crypto?.randomUUID?.() || 'navigator-' + Date.now() + '-' + ++this.sequence,
       mode,
@@ -706,8 +731,10 @@ export class AutoNavigatorComponent implements OnDestroy {
     this.progress.set('');
     this.phase.set('thinking');
     try {
-      this.preparation?.start();
-      const preparedIndex = this.preparation?.ready();
+      const preparing = this.preparation?.start();
+      const preparedIndex = preparing
+        ? await abortable(() => preparing, run.controller.signal)
+        : this.preparation?.ready();
       const knowledge = preparedIndex?.knowledge ?? await this.knowledge(run);
       if (config.observation) {
         run.observation = observeNavigatorControls(host, config.observation, run.controller.signal);
@@ -758,9 +785,14 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (moduleUnavailable && !prepared) throw new Error('The requested module workflow changed.');
       let decision: NavigatorBrainDecision;
       try {
-        decision = prepared
-          ? { intent: 'workflow', ...prepared }
-          : await bounded(run.controller.signal, (signal) => brain.explain(input, signal), 25_000);
+        const gptStarted = globalThis.performance.now();
+        try {
+          decision = prepared
+            ? { intent: 'workflow', ...prepared }
+            : await bounded(run.controller.signal, (signal) => brain.explain(input, signal), 25_000);
+        } finally {
+          gptLatencyMs = prepared ? 0 : globalThis.performance.now() - gptStarted;
+        }
       } catch (error) {
         if (this.active(run)) this.fail(brainErrorMessage(error), false);
         return;
@@ -793,7 +825,8 @@ export class AutoNavigatorComponent implements OnDestroy {
       if (topicId && decision.featureId !== topicId) throw new Error('The assistant returned an unapproved topic.');
       if (decision.manualGrounded) this.manualSources.set([...new Set((decision.manualSources ?? [])
         .flatMap((title) => safeText(title, 140) || []))].slice(0, 12));
-      const latest = await this.knowledge(run);
+      const latest = preparedIndex && this.preparation?.ready() === preparedIndex
+        ? knowledge : await this.knowledge(run);
       const featurePresentation = latest.features.find(({ id }) => id === decision.featureId)?.presentation;
       const present = featurePresentation?.narration !== false && !!(
         config.presentation || safeText(decision.closing, 500) ||
@@ -1003,6 +1036,7 @@ export class AutoNavigatorComponent implements OnDestroy {
             : undefined,
           whenReady: (operation) => this.whenReady(run, operation),
           highlight: (element, instruction, index) => {
+            this.reportPreparationMetrics(run, requestStarted, discoveryRequestsAtStart, gptLatencyMs);
             this.demoTarget = element;
             this.progress.set(String(index));
             this.narration.set(instruction);
@@ -1038,11 +1072,12 @@ export class AutoNavigatorComponent implements OnDestroy {
             document: this.document,
             knowledge: async () => {
               await this.assertActive(run);
-              return prepared && this.preparation?.ready() === preparedIndex ? latest : this.knowledge(run);
+              return preparedIndex && this.preparation?.ready() === preparedIndex ? latest : this.knowledge(run);
             },
             whenReady: (operation) => this.whenReady(run, operation),
             control: (location) => this.control(location),
             presentStep: (step, index, total, auto) => {
+              this.reportPreparationMetrics(run, requestStarted, discoveryRequestsAtStart, gptLatencyMs);
               this.previousStep = step.id;
               this.setTarget(step, auto);
               this.progress.set(index + ' / ' + total);
@@ -1606,13 +1641,46 @@ export class AutoNavigatorComponent implements OnDestroy {
 
   private async knowledge(run: Run): Promise<NavigatorKnowledge> {
     await this.assertActive(run);
-    const result = await bounded(run.controller.signal, (signal) => this.loadCatalogue(signal));
+    const prepared = this.preparation?.ready();
+    const preparing = prepared ? undefined : this.preparation?.start();
+    const result = prepared?.knowledge ?? (preparing
+      ? (await abortable(() => preparing, run.controller.signal)).knowledge
+      : await bounded(run.controller.signal, (signal) => this.loadCatalogue(signal)));
     await this.assertActive(run);
     run.observation?.update(result);
     return result;
   }
 
+  private reportPreparationMetrics(
+    run: Run,
+    requestStarted: number,
+    discoveryRequestsAtStart: number,
+    gptLatencyMs: number,
+  ): void {
+    if (run.performanceReported) return;
+    run.performanceReported = true;
+    const current = this.knowledgePreparationStatus();
+    const status: NavigatorPreparationStatus = {
+      state: current?.state ?? 'limited',
+      modules: current?.modules ?? 0,
+      features: current?.features ?? 0,
+      controls: current?.controls ?? 0,
+      prepared: current?.prepared ?? 0,
+      cacheHits: current?.cacheHits ?? 0,
+      elapsedMs: current?.elapsedMs ?? 0,
+      discoveryMs: current?.discoveryMs,
+      indexingMs: current?.indexingMs,
+      knowledgeCache: current?.knowledgeCache,
+      promptToDemoMs: globalThis.performance.now() - requestStarted,
+      gptLatencyMs,
+      discoveryRequests: this.discoveryRequests - discoveryRequestsAtStart,
+    };
+    this.knowledgePreparationStatus.set(status);
+    this.knowledgePreparationChanged.emit(status);
+  }
+
   private async loadCatalogue(signal: AbortSignal): Promise<NavigatorKnowledge> {
+    this.discoveryRequests++;
     const knowledge = this.runtime
       ? await this.runtime.knowledge.load(signal)
       : await this.host!.loadKnowledge(signal);

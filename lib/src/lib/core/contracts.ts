@@ -581,10 +581,14 @@ export interface NavigatorObservation {
 export interface NavigatorPreparationOptions {
   /** Non-secret namespace covering the app, package, manual, registry and access revisions. */
   revision(): string;
-  /** Optional authenticated, host-owned store for prepared workflow references. */
+  /** Optional maximum in-memory age when the host cannot provide revision-change events. */
+  maxAgeMs?: number;
+  /** Optional authenticated host store for workflow references and sanitized technical knowledge. */
   store?: {
     read(revision: string, signal: AbortSignal): Promise<unknown>;
     write(revision: string, entries: readonly NavigatorPreparedWorkflow[], signal: AbortSignal): Promise<void>;
+    readKnowledge?(revision: string, signal: AbortSignal): Promise<unknown>;
+    writeKnowledge?(revision: string, knowledge: NavigatorKnowledge, signal: AbortSignal): Promise<void>;
   };
   onStatus?(status: NavigatorPreparationStatus): void;
 }
@@ -610,4 +614,10 @@ export interface NavigatorPreparationStatus {
   prepared: number;
   cacheHits: number;
   elapsedMs: number;
+  discoveryMs?: number;
+  indexingMs?: number;
+  knowledgeCache?: 'hit' | 'miss' | 'unavailable';
+  promptToDemoMs?: number;
+  gptLatencyMs?: number;
+  discoveryRequests?: number;
 }

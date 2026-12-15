@@ -103,10 +103,13 @@ describe('automatic host knowledge index', () => {
     const notices = vi.fn();
     index.onChanged(notices);
     const signal = new AbortController().signal;
+    const baseline = [angular.loads(), catalogue.loads(), controls.loads(), documentation.loads(), permissions.loads()];
     const first = await index.load(signal);
-    const previousLoads = documentation.loads();
+    expect([angular.loads(), catalogue.loads(), controls.loads(), documentation.loads(), permissions.loads()])
+      .toEqual(baseline.map((count) => count + 1));
     expect(await index.load(signal)).toBe(first);
-    expect(documentation.loads()).toBe(previousLoads);
+    expect([angular.loads(), catalogue.loads(), controls.loads(), documentation.loads(), permissions.loads()])
+      .toEqual(baseline.map((count) => count + 1));
 
     documentation.update({ features: [{ id: 'patient-forms', name: 'Patient Forms',
       description: 'Updated approved documentation.', documentation: [{ id: 'updated-doc', title: 'Updated Forms' }] }] }, '2');
@@ -115,12 +118,16 @@ describe('automatic host knowledge index', () => {
     expect(refreshed.index?.revision).not.toBe(first.index?.revision);
     expect(refreshed.features.find(({ id }) => id === 'patient-forms')?.documentation)
       .toContainEqual(expect.objectContaining({ id: 'updated-doc' }));
+    expect([angular.loads(), catalogue.loads(), controls.loads(), documentation.loads(), permissions.loads()])
+      .toEqual(baseline.map((count, index) => count + (index === 3 ? 2 : 1)));
 
     allowed = false;
     permissions.update({ features: [] }, 'permission-2');
     const restricted = await index.load(signal);
     expect(restricted.features.some(({ id }) => id === 'patient-forms')).toBe(false);
     expect(restricted.index!.restricted).toBeGreaterThan(0);
+    expect([angular.loads(), catalogue.loads(), controls.loads(), documentation.loads(), permissions.loads()])
+      .toEqual(baseline.map((count, index) => count + (index === 3 || index === 4 ? 2 : 1)));
     index.destroy();
   });
 

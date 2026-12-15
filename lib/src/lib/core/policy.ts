@@ -9,7 +9,7 @@ import type {
   NavigatorStateExpectation,
   NavigatorWorkflow,
 } from './contracts';
-import { rankNavigatorFeatures, understandNavigatorPrompt } from '../intelligence/prompt-understanding';
+import { understandNavigatorPrompt } from '../intelligence/prompt-understanding';
 
 export function containsSensitiveText(value: string): boolean {
   return /\bsk-(?:proj-|svcacct-|admin-)?[\w-]{16,}|\bBearer\s+\S+|\b(?:password|secret|api[-_ ]key|token|mrn|patient name|date of birth)\s*[:=]|\b\d{3}-\d{2}-\d{4}\b|[\w.+-]+@[\w.-]+\.\w+/i.test(
@@ -200,23 +200,6 @@ export function verifiedPresentationDemo(
   return undefined;
 }
 
-function relevantFeatures(
-  features: NavigatorFeature[],
-  request: string,
-  moduleNames: ReadonlyMap<string, readonly string[]>,
-  previousFeatureId?: string,
-): NavigatorFeature[] {
-  if (features.length <= 60) return features;
-  const enriched = features.map((feature) => ({ ...feature,
-    keywords: [...(feature.keywords ?? []), ...(moduleNames.get(feature.id) ?? [])],
-  }));
-  const byId = new Map(features.map((feature) => [feature.id, feature]));
-  const ranked = rankNavigatorFeatures(request, enriched, previousFeatureId)
-    .flatMap(({ featureId }) => byId.get(featureId) ?? []);
-  const included = new Set(ranked.map(({ id }) => id));
-  return [...ranked, ...features.filter(({ id }) => !included.has(id))].slice(0, 60);
-}
-
 export function brainRequest(
   request: string,
   mode: NavigatorMode,
@@ -252,12 +235,13 @@ export function brainRequest(
       else moduleNames.set(id, [name]);
     }
   }
-  const candidates = selected
-    ? [selected]
-    : relevantFeatures(features, request, moduleNames, previous?.id);
-  const understanding = understandNavigatorPrompt(request, features.map((feature) => ({ ...feature,
+  const enriched = features.map((feature) => ({ ...feature,
     keywords: [...(feature.keywords ?? []), ...(moduleNames.get(feature.id) ?? [])],
-  })), previous?.id);
+  }));
+  const understanding = understandNavigatorPrompt(request, enriched, previous?.id);
+  const rankedIds = understanding.candidates.slice(0, 12).map(({ featureId }) => featureId);
+  const byId = new Map(features.map((feature) => [feature.id, feature]));
+  const candidates = selected ? [selected] : rankedIds.flatMap((id) => byId.get(id) ?? []);
   const understoodFeature = features.find(({ id }) => id === understanding.featureId);
   const understoodWorkflow = understoodFeature && understanding.workflowId
     ? verifiedWorkflow(knowledge, bridge, understoodFeature, understanding.workflowId)

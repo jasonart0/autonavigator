@@ -1,4 +1,5 @@
 import type { NavigatorKnowledge, NavigatorModuleSummary } from '../core/contracts';
+import { safeText } from '../core/policy';
 import { NavigatorKnowledgeIndex, type NavigatorKnowledgeIndexSource } from './knowledge-index';
 import { extendNavigatorKnowledge } from './module-catalogue';
 
@@ -25,9 +26,11 @@ function revision(value: unknown): string {
   return (hash >>> 0).toString(16);
 }
 
-/** Reads registered product metadata only. Does not load routes or inspect rendered pages. */
+/** Reads registered product metadata and reuses source fragments until their revisions change. */
 export function createNavigatorKnowledgeLoader(options: {
   catalogue: Loader<NavigatorKnowledge>;
+  /** Cheap host-owned revision token; avoids loading the entire catalogue to check its freshness. */
+  catalogueRevision?: Loader<string>;
   routes?: Loader<readonly NavigatorMetadataRoute[]>;
   /** Additional approved manual, documentation, control API, host or Angular metadata sources. */
   sources?: readonly NavigatorKnowledgeIndexSource[];
@@ -37,14 +40,37 @@ export function createNavigatorKnowledgeLoader(options: {
 }): NavigatorKnowledgeLoader {
   let catalogue: NavigatorKnowledge | undefined;
   let routes: readonly NavigatorMetadataRoute[] | undefined;
+  let catalogueCacheKey: string | undefined;
   let eventRevision = 0;
+  let invalidateAll = () => {};
   const sources: NavigatorKnowledgeIndexSource[] = [{
     id: 'host-catalogue', kind: 'catalogue',
     async revision(signal) {
+      const tokens: string[] = [];
+      if (options.catalogueRevision) {
+        const token = safeText(await options.catalogueRevision(signal), 160);
+        if (!token) throw new Error('Navigator catalogue revision is unavailable.');
+        tokens.push(`catalogue-${token}`);
+      }
+      if (options.hostVersion) {
+        const token = safeText(await options.hostVersion(signal), 160);
+        if (!token) throw new Error('Navigator host version is unavailable.');
+        tokens.push(`host-${token}`);
+      }
+      if (options.onChanged) tokens.push(`event-${eventRevision}`);
+      if (tokens.length) {
+        const key = tokens.join(':');
+        if (catalogueCacheKey !== key) catalogue = undefined;
+        catalogueCacheKey = key;
+        return key;
+      }
       catalogue = await options.catalogue(signal);
       return catalogue.version;
     },
-    load: async (signal) => catalogue ?? options.catalogue(signal),
+    load: async (signal) => {
+      catalogue ??= await options.catalogue(signal);
+      return catalogue;
+    },
   }];
   if (options.routes) sources.push({
     id: 'angular-routes', kind: 'angular-metadata',
@@ -77,16 +103,20 @@ export function createNavigatorKnowledgeLoader(options: {
         status: 'discovered' as const, kind: 'module' as const })) };
     },
   });
-  if (options.hostVersion) sources.push({ id: 'host-version', kind: 'host',
-    revision: options.hostVersion, load: () => ({}) });
   if (options.permissionRevision) sources.push({ id: 'permission-revision', kind: 'host',
     revision: options.permissionRevision, load: () => ({}) });
   if (options.onChanged) sources.push({ id: 'host-events', kind: 'host',
     revision: () => String(eventRevision), load: () => ({}),
-    onChanged: (invalidate) => options.onChanged!(() => { eventRevision++; invalidate(); }),
+    onChanged: () => options.onChanged!(() => {
+      eventRevision++;
+      catalogue = undefined;
+      catalogueCacheKey = undefined;
+      invalidateAll();
+    }),
   });
   sources.push(...(options.sources ?? []));
   const index = new NavigatorKnowledgeIndex({ sources });
+  invalidateAll = () => index.invalidate();
   const load = async (signal: AbortSignal) => {
     signal.throwIfAborted();
     const knowledge = await index.load(signal);

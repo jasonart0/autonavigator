@@ -3,6 +3,7 @@ import { createManualKnowledge, manualFeature, matchesManualView, wantsManualOve
 import { analyzePrompt, rankPromptFeatures } from './prompt-understanding.mjs';
 
 const maxJsonBytes = 64 * 1024;
+const maxProviderFeatures = 12;
 const maxAudioBodyBytes = 4 * 1024 * 1024 + 16 * 1024;
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
 const providerCodes = new Set([
@@ -183,7 +184,7 @@ function toProviderFeatures(knowledge, question, hintedId, activeModule, previou
       } : {}) } };
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 40)
+    .slice(0, maxProviderFeatures)
     .map(({ featureMetadata }) => featureMetadata);
 }
 

@@ -49,3 +49,33 @@ it('refreshes automatically for host versions, permission revisions and register
   expect(changed).toHaveBeenCalled();
   load.destroy();
 });
+
+it('reuses the cached catalogue while its host revision is unchanged', async () => {
+  let version = 'catalogue-1';
+  let catalogueRevision = 'registry-1';
+  const catalogue = vi.fn(() => ({
+    version,
+    modules: [],
+    screens: [],
+    controls: [],
+    features: [{ id: 'reports', name: 'Reports', description: 'Review reports.' }],
+  } satisfies NavigatorKnowledge));
+  const load = createNavigatorKnowledgeLoader({
+    catalogue,
+    catalogueRevision: () => catalogueRevision,
+  });
+  const signal = new AbortController().signal;
+
+  const first = await load(signal);
+  const warm = await load(signal);
+  expect(warm.index?.revision).toBe(first.index?.revision);
+  expect(warm.version).toBe(first.version);
+  expect(catalogue).toHaveBeenCalledOnce();
+
+  catalogueRevision = 'registry-2';
+  version = 'catalogue-2';
+  const refreshed = await load(signal);
+  expect(refreshed.version).toBe(version);
+  expect(catalogue).toHaveBeenCalledTimes(2);
+  load.destroy();
+});

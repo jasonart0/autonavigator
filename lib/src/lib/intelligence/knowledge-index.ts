@@ -144,7 +144,10 @@ function mergeFeature(current: NavigatorFeature | undefined, incoming: Navigator
 
 export class NavigatorKnowledgeIndex {
   private dirty = true;
+  private reloadAll = true;
   private cached?: NavigatorKnowledge;
+  private readonly fragments = new Map<string, { revision: string; fragment: NavigatorKnowledgeFragment }>();
+  private readonly invalidated = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: (() => void)[];
 
@@ -153,11 +156,15 @@ export class NavigatorKnowledgeIndex {
     if (!ids.length || ids.some((id) => !identifier.test(id)) || new Set(ids).size !== ids.length)
       throw new Error('Navigator knowledge sources require unique safe IDs.');
     this.unsubscribe = options.sources.flatMap((source) => source.onChanged
-      ? [source.onChanged(() => this.invalidate())] : []);
+      ? [source.onChanged(() => this.invalidate(source.id))] : []);
   }
 
-  invalidate(): void {
+  invalidate(sourceId?: string): void {
     this.dirty = true;
+    if (sourceId && this.options.sources.some((source) => source.id === sourceId))
+      this.invalidated.add(sourceId);
+    else
+      this.reloadAll = true;
     for (const listener of this.listeners) listener();
   }
 
@@ -171,6 +178,9 @@ export class NavigatorKnowledgeIndex {
     this.listeners.clear();
     this.cached = undefined;
     this.dirty = true;
+    this.reloadAll = true;
+    this.fragments.clear();
+    this.invalidated.clear();
   }
 
   snapshot(): NavigatorKnowledge | undefined {
@@ -183,8 +193,16 @@ export class NavigatorKnowledgeIndex {
       [source.id, safeText(await source.revision(signal), 160) || 'unknown'] as const)));
     const revision = fingerprint(revisions);
     if (!this.dirty && this.cached?.index?.revision === revision) return this.cached;
-    const fragments = await Promise.all(this.options.sources.map(async (source) => ({ source,
-      fragment: await source.load(signal) })));
+    const reloadAll = this.reloadAll || !this.fragments.size;
+    const fragments = await Promise.all(this.options.sources.map(async (source) => {
+      const current = this.fragments.get(source.id);
+      const nextRevision = revisions[source.id];
+      if (!reloadAll && !this.invalidated.has(source.id) && current?.revision === nextRevision)
+        return { source, fragment: current.fragment };
+      const fragment = await source.load(signal);
+      this.fragments.set(source.id, { revision: nextRevision, fragment });
+      return { source, fragment };
+    }));
     signal.throwIfAborted();
     const controls = new Map<string, NavigatorControl>();
     const screens = new Map<string, NavigatorScreen>();
@@ -278,6 +296,8 @@ export class NavigatorKnowledgeIndex {
         verified: counts('verified'), restricted: restrictedIds.size, unavailable: counts('unavailable') },
     };
     this.dirty = false;
+    this.reloadAll = false;
+    this.invalidated.clear();
     return this.cached;
   }
 
