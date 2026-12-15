@@ -2,7 +2,11 @@ import { mkdir, realpath } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
-const actions = new Set(['click', 'fill', 'selectOption', 'check', 'uncheck', 'press']);
+const actions = new Set(['click', 'fill', 'selectOption', 'check', 'uncheck', 'press', 'formField']);
+const supportedFields = new Set([
+  'text', 'search', 'email', 'tel', 'url', 'number', 'date', 'time', 'datetime-local', 'month', 'week',
+  'textarea', 'select', 'checkbox', 'radio',
+]);
 
 /**
  * Node-only Playwright adapter. The host owns authorization, registered locator mappings,
@@ -32,7 +36,7 @@ export function createNavigatorPlaywrightRunner(options) {
       const start = new URL(options.startPath || '/', baseURL);
       if (start.origin !== baseURL) throw blocked('The QA start path is not authorized.');
       await page.goto(start.href);
-      current = { browser, context, page, evidence: 0 };
+      current = { browser, context, page, evidence: 0, dynamicControls: new Map() };
       sessions.set(request.runId, current);
       return current;
     } catch (error) {
@@ -43,14 +47,19 @@ export function createNavigatorPlaywrightRunner(options) {
 
   return {
     async executeAction(request, signal = new AbortController().signal) {
-      const mapping = controls.get(request?.controlId);
+      validateRequest(request);
+      let current = sessions.get(request?.runId);
+      let mapping = controls.get(request?.controlId) ?? current?.dynamicControls.get(request?.controlId);
       if (!mapping) return receipt(request, 'BLOCKED', 'The control is not registered with the QA runner.');
-      if (request.risk !== 'read' && options.allowMutations !== true)
-        return receipt(request, 'BLOCKED', 'Mutating browser actions are disabled for this QA runner.');
-      let current;
       try {
         current = await session(request, signal);
-        const locator = resolveLocator(current.page, mapping.locator);
+        mapping = controls.get(request.controlId) ?? current.dynamicControls.get(request.controlId);
+        if (!mapping) return receipt(request, 'BLOCKED', 'The control is no longer available.');
+        if (request.risk !== 'read' && options.allowMutations !== true)
+          return receipt(request, 'BLOCKED', 'Mutating browser actions are disabled for this QA runner.');
+        if (request.risk !== 'read' && await options.confirmAction?.(request, signal) !== true)
+          return receipt(request, 'BLOCKED', 'Explicit confirmation is required for this browser action.');
+        const locator = mapping.resolvedLocator ?? resolveLocator(current.page, mapping.locator);
         if (await locator.count() !== 1) throw new Error('The registered control did not resolve to exactly one element.');
         await perform(locator, mapping.action, request, signal);
         const evidenceIds = options.screenshot === 'always'
@@ -66,15 +75,65 @@ export function createNavigatorPlaywrightRunner(options) {
       }
     },
 
+    async discoverForm(request, signal = new AbortController().signal) {
+      validateRequest(request);
+      const current = await session(request, signal);
+      const inputs = current.page.locator('input, textarea, select');
+      const count = Math.min(await inputs.count(), 200);
+      const fields = [];
+      for (let index = 0; index < count; index++) {
+        signal.throwIfAborted();
+        const locator = inputs.nth(index);
+        if (!await locator.isVisible() || !await locator.isEnabled()) continue;
+        const details = await locator.evaluate((element) => {
+          const labelText = Array.from(element.labels ?? [], (label) => label.textContent ?? '').join(' ')
+            || element.getAttribute('aria-label')
+            || (element.getAttribute('aria-labelledby') || '').split(/\s+/)
+              .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '').join(' ');
+          const tag = element.tagName.toLowerCase();
+          const type = tag === 'textarea' ? 'textarea' : tag === 'select' ? 'select' :
+            (element.getAttribute('type') || 'text').toLowerCase();
+          return {
+            label: labelText.replace(/\s+/g, ' ').trim().slice(0, 120),
+            type,
+            required: element.required === true || element.getAttribute('aria-required') === 'true',
+            readOnly: element.readOnly === true,
+            disabled: element.disabled === true || element.getAttribute('aria-disabled') === 'true',
+            valid: typeof element.checkValidity === 'function' ? element.checkValidity() :
+              element.getAttribute('aria-invalid') !== 'true',
+            optionCount: tag === 'select' ? element.options.length : 0,
+          };
+        });
+        if (!details.label || !supportedFields.has(details.type) || details.disabled || details.readOnly) continue;
+        const controlId = `form-field-${index}`;
+        if (controls.has(controlId)) continue;
+        const field = { controlId, label: details.label, type: details.type, required: details.required,
+          valid: details.valid, optionCount: details.optionCount };
+        current.dynamicControls.set(controlId, {
+          resolvedLocator: locator,
+          action: { kind: 'formField', value: (action, cancel) =>
+            options.resolveFormValue?.(field, action, cancel) },
+          field,
+        });
+        fields.push(field);
+      }
+      return fields;
+    },
+
     async verifyControl(runId, controlId, expectation = {}) {
       const current = sessions.get(validId(runId, 'run ID'));
-      const mapping = controls.get(validId(controlId, 'control ID'));
+      const id = validId(controlId, 'control ID');
+      const mapping = controls.get(id) ?? current?.dynamicControls.get(id);
       if (!current || !mapping) throw new Error('The QA session or control is not registered.');
-      const locator = resolveLocator(current.page, mapping.locator);
+      const locator = mapping.resolvedLocator ?? resolveLocator(current.page, mapping.locator);
       if (await locator.count() !== 1) return false;
       if (expectation.visible !== undefined && await locator.isVisible() !== expectation.visible) return false;
       if (expectation.enabled !== undefined && await locator.isEnabled() !== expectation.enabled) return false;
       if (expectation.checked !== undefined && await locator.isChecked() !== expectation.checked) return false;
+      if (expectation.value !== undefined && await locator.inputValue() !== expectation.value) return false;
+      if (expectation.valid !== undefined &&
+          await locator.evaluate((element) => typeof element.checkValidity === 'function'
+            ? element.checkValidity() : element.getAttribute('aria-invalid') !== 'true') !== expectation.valid) return false;
       return true;
     },
 
@@ -110,7 +169,7 @@ function registeredControls(value) {
     validateLocator(mapping.locator);
     if (mapping.action.kind === 'press' && !/^[a-zA-Z0-9+_-]{1,40}$/.test(mapping.action.key || ''))
       throw new Error(`Control ${id} has an invalid key.`);
-    if (['fill', 'selectOption'].includes(mapping.action.kind) &&
+    if (['fill', 'selectOption', 'formField'].includes(mapping.action.kind) &&
         typeof mapping.action.value !== 'string' && typeof mapping.action.value !== 'function')
       throw new Error(`Control ${id} requires a host-owned synthetic value.`);
     result.set(id, mapping);
@@ -137,6 +196,26 @@ function resolveLocator(page, locator) {
 async function perform(locator, action, request, signal) {
   signal?.throwIfAborted?.();
   const value = typeof action.value === 'function' ? await action.value(request, signal) : action.value;
+  if (action.kind === 'formField') {
+    if (typeof value === 'string') {
+      const tag = await locator.evaluate((element) => element.tagName.toLowerCase());
+      if (tag === 'select') await locator.selectOption(syntheticValue(value));
+      else if (tag === 'input' && ['checkbox', 'radio'].includes(await locator.getAttribute('type'))) {
+        if (value !== 'true') throw new Error('A synthetic checkbox or radio value must be boolean.');
+        await locator.check();
+      } else await locator.fill(syntheticValue(value));
+    } else if (typeof value === 'boolean') {
+      const type = await locator.getAttribute('type');
+      if (type === 'checkbox') {
+        if (value) await locator.check();
+        else await locator.uncheck();
+      } else if (type === 'radio' && value) await locator.check();
+      else throw new Error('The authorized form selection is invalid.');
+    } else throw new Error('No host-authorized form value is available.');
+    const valid = await locator.evaluate((element) => typeof element.checkValidity !== 'function' || element.checkValidity());
+    if (!valid) throw new Error('The authorized form value did not pass field validation.');
+    return;
+  }
   if (action.kind === 'click') return locator.click();
   if (action.kind === 'fill') return locator.fill(syntheticValue(value));
   if (action.kind === 'selectOption') return locator.selectOption(syntheticValue(value));

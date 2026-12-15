@@ -28,7 +28,7 @@ export class SessionNarration {
   ) {}
 
   prefetch(text: string, session: AbortSignal): void {
-    if (!this.provider || this.provider.stream || !safeText(text) || this.muted() || !this.enabled() || session.aborted)
+    if (!this.provider || !safeText(text) || this.muted() || !this.enabled() || session.aborted)
       return;
     if (this.prepared?.text === text && this.prepared.session === session) return;
     this.cancelPrefetch();

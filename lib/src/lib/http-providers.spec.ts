@@ -46,12 +46,14 @@ it('supports a same-origin endpoint and opt-in multipart transcription', async (
   expect(() => createNavigatorHttpProviders({ endpoint: '//example.invalid/api' })).toThrow('same-origin');
 });
 
-it('buffers authenticated speech before playback instead of exposing a progressive browser stream', async () => {
+it('provides both authenticated progressive speech and a buffered compatibility path', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('mp3 fixture', {
     headers: { 'Content-Type': 'audio/mpeg' },
   })));
   const provider = createNavigatorHttpProviders().voice;
-  expect(provider.stream).toBeUndefined();
+  const response = await provider.stream!({ text: 'Explain Scheduler.' }, new AbortController().signal);
+  expect(response.headers.get('content-type')).toBe('audio/mpeg');
+  expect(response.bodyUsed).toBe(false);
   const audio = await provider.synthesize({ text: 'Explain Scheduler.' }, new AbortController().signal);
   expect(audio.type).toBe('audio/mpeg');
   expect(audio.size).toBeGreaterThan(0);

@@ -325,12 +325,24 @@ export interface NavigatorTranscriptionProvider {
 export interface NavigatorDemoRequest {
   featureId: string;
   request: string;
-  controls: readonly { id: string; label: string; action: 'click' | 'fill' | 'select' }[];
+  controls: readonly { id: string; label: string; action: 'click' | 'fill' | 'select' | 'check' }[];
   completed: readonly string[];
 }
 
 export interface NavigatorDemoProvider {
   next(request: NavigatorDemoRequest, signal: AbortSignal): Promise<{ controlId: string | null; instruction?: string }>;
+}
+
+export interface NavigatorDemoField {
+  featureId: string;
+  label: string;
+  type: string;
+  required: boolean;
+}
+
+export interface NavigatorDemoDataProvider {
+  /** Resolve only host-authorized or user-provided values. Values never go to the brain provider. */
+  resolveValue(field: NavigatorDemoField, signal: AbortSignal): Promise<string | boolean | undefined>;
 }
 
 export interface NavigatorActionContext {
@@ -425,7 +437,8 @@ export interface NavigatorHostNavigationBridge {
 /** Verified workflow boundary. The host remains authoritative for permissions and completion. */
 export interface NavigatorHostWorkflowBridge {
   execute?(action: NavigatorActionContext, signal: AbortSignal): Promise<void>;
-  readCompletionRevision?(completionSignal: string): number;
+  /** Return a monotonic revision scoped to both the session and completion signal. */
+  readCompletionRevision?(completionSignal: string, sessionId?: string): number;
   waitForCompletion?(
     action: NavigatorActionContext,
     signal: AbortSignal,
@@ -544,6 +557,7 @@ export interface NavigatorConfig {
     voice?: NavigatorVoiceProvider;
     transcription?: NavigatorTranscriptionProvider;
     demo?: NavigatorDemoProvider;
+    demoData?: NavigatorDemoDataProvider;
   };
 }
 

@@ -998,6 +998,9 @@ export class AutoNavigatorComponent implements OnDestroy {
         const steps = await runAutomaticDemo({ document: this.document, signal: run.controller.signal,
           draftOnly: this.liveNavigationOnly,
           authorized: authorizedDemo, provider: demoProvider, approvedFeatures: approvedFeatures(latest, host),
+          resolveValue: config.providers?.demoData
+            ? (field, signal) => config.providers!.demoData!.resolveValue(field, signal)
+            : undefined,
           whenReady: (operation) => this.whenReady(run, operation),
           highlight: (element, instruction, index) => {
             this.demoTarget = element;

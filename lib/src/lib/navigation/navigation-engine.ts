@@ -26,6 +26,13 @@ export class NavigatorReplanRequiredError extends Error {
   }
 }
 
+export class NavigatorCompletionVerificationError extends Error {
+  constructor(message = 'The host did not verify action completion; the walkthrough stopped safely.', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'NavigatorCompletionVerificationError';
+  }
+}
+
 export interface NavigatorApplicationState {
   screenId?: string;
   focusedControlId?: string;
@@ -233,6 +240,7 @@ export class NavigatorNavigationEngine {
       const signature = `${plan.initialState.fingerprint}|${action.workflowId}|${action.step.id}|${action.controlId}`;
       const attempt = (attempts.get(signature) || 0) + 1;
       attempts.set(signature, attempt);
+      let actionInvoked = false;
       let completionAccepted = false;
       try {
         this.progress('verifying', action.featureId, action.workflowId, completed,
@@ -247,7 +255,7 @@ export class NavigatorNavigationEngine {
         const readRevision = this.options.host.readCompletionRevision;
         const waitForCompletion = this.options.host.waitForCompletion;
         if (!readRevision || !waitForCompletion) throw new Error('Missing completion hooks.');
-        const previousRevision = readRevision.call(this.options.host, action.completionSignal);
+        const previousRevision = readRevision.call(this.options.host, action.completionSignal, request.sessionId);
         if (!Number.isSafeInteger(previousRevision) || previousRevision < 0)
           throw new Error('Invalid completion revision.');
         await driver.actionReady?.(action, actionIndex + 1, plan.actions.length, signal);
@@ -271,19 +279,27 @@ export class NavigatorNavigationEngine {
           if (automaticTest && action.step.risk !== 'read' && !automaticTest.allowMutations)
             throw new Error('Synthetic test mutations are not authorized.');
           if (!this.options.host.execute) throw new Error('Missing execution hook.');
+          actionInvoked = true;
           await bounded(signal, (boundedSignal) =>
             this.options.host.execute!.call(this.options.host, context, boundedSignal));
         } else {
           if (!driver.awaitAction) throw new Error('A trusted Test-mode action driver is required.');
+          actionInvoked = true;
           await driver.awaitAction(action, previousRevision, signal);
         }
         this.progress('waiting', action.featureId, action.workflowId, completed,
           plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id);
-        const completion = await bounded(signal, (boundedSignal) =>
-          waitForCompletion.call(this.options.host, context, boundedSignal));
+        let completion: NavigatorCompletion | null;
+        try {
+          completion = await bounded(signal, (boundedSignal) =>
+            waitForCompletion.call(this.options.host, context, boundedSignal));
+        } catch (error) {
+          if (signal.aborted) throw error;
+          throw new NavigatorCompletionVerificationError(undefined, { cause: error });
+        }
         if (completion?.signal !== action.completionSignal ||
             !Number.isSafeInteger(completion.revision) || completion.revision <= previousRevision)
-          throw new Error('The host did not confirm the result.');
+          throw new NavigatorCompletionVerificationError();
         completionAccepted = true;
         await this.verifyExpectedState(action, plan.workflow.steps[action.stepIndex + 1], signal);
         completed.push(action.step.id);
@@ -291,6 +307,14 @@ export class NavigatorNavigationEngine {
         actionIndex += 1;
       } catch (error) {
         if (signal.aborted) throw error;
+        const userStateAdvanced = error instanceof NavigatorReplanRequiredError && this.options.mode !== 'demo';
+        if (error instanceof NavigatorCompletionVerificationError || (actionInvoked && !userStateAdvanced)) {
+          this.progress('blocked', action.featureId, action.workflowId, completed,
+            plan.actions.slice(actionIndex).map(({ step }) => step.id), attempt, replans, action.step.id,
+            'The host did not verify this action. No further actions were taken.');
+          if (error instanceof NavigatorCompletionVerificationError) throw error;
+          throw new NavigatorCompletionVerificationError(undefined, { cause: error });
+        }
         const replanRequested = error instanceof NavigatorReplanRequiredError;
         const state = await this.detectState(signal);
         const loopCount = (seenStates.get(state.fingerprint) || 0) + 1;

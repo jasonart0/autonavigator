@@ -4,7 +4,7 @@ import type {
   NavigatorKnowledge,
   NavigatorScreenContext,
 } from '../core/contracts';
-import { NavigatorNavigationEngine, NavigatorReplanRequiredError,
+import { NavigatorCompletionVerificationError, NavigatorNavigationEngine, NavigatorReplanRequiredError,
   type NavigatorNavigationProgress } from './navigation-engine';
 
 function fixture(options: {
@@ -15,7 +15,8 @@ function fixture(options: {
 } = {}) {
   let context = options.context || { screenId: 'home',
     visibleControlIds: [options.alternativeControl ? 'open-alt' : 'open'] };
-  const revisions = new Map([['opened', 0], ['finished', 0], ['alternate-finished', 0]]);
+  const revisionKey = (sessionId: string, signal: string) => `${sessionId}\u0000${signal}`;
+  const revisions = new Map<string, number>();
   const elements = new Map<string, HTMLElement>();
   for (const id of ['open', 'form', 'finish', 'open-alt', 'alternate']) {
     const element = document.createElement('button');
@@ -57,7 +58,8 @@ function fixture(options: {
     relationships: [{ fromFeatureId: 'current-form', toFeatureId: 'feature', type: 'related' }],
   };
   const execute = vi.fn(async (action: NavigatorActionContext) => {
-    revisions.set(action.completionSignal, (revisions.get(action.completionSignal) || 0) + 1);
+    const key = revisionKey(action.sessionId, action.completionSignal);
+    revisions.set(key, (revisions.get(key) || 0) + 1);
     if (action.stepId === 'open-step' && !options.alternativeWorkflow) {
       await new Promise((resolve) => setTimeout(resolve, 5));
       context = { screenId: 'form', visibleControlIds: ['form'] };
@@ -71,13 +73,14 @@ function fixture(options: {
     readContext: () => context,
     getControl: (id) => elements.get(id) || null,
     execute,
-    readCompletionRevision: (signal) => revisions.get(signal) || 0,
+    readCompletionRevision: (signal, sessionId = '') => revisions.get(revisionKey(sessionId, signal)) || 0,
     waitForCompletion: async (action) => ({ signal: action.completionSignal,
-      revision: revisions.get(action.completionSignal) || 0 }),
+      revision: revisions.get(revisionKey(action.sessionId, action.completionSignal)) || 0 }),
   };
   return { host, knowledge, execute,
-    complete: (signal: string, nextContext?: NavigatorScreenContext) => {
-      revisions.set(signal, (revisions.get(signal) || 0) + 1);
+    complete: (signal: string, nextContext?: NavigatorScreenContext, sessionId = '') => {
+      const key = revisionKey(sessionId, signal);
+      revisions.set(key, (revisions.get(key) || 0) + 1);
       if (nextContext) context = nextContext;
     },
     setContext: (value: NavigatorScreenContext) => context = value };
@@ -117,7 +120,7 @@ it('keeps Explainer user-driven while verifying each trusted user transition', a
       awaitAction: async (action) => {
         userActions.push(action.step.id);
         complete(action.completionSignal, action.step.id === 'open-step'
-          ? { screenId: 'form', visibleControlIds: ['form'] } : undefined);
+          ? { screenId: 'form', visibleControlIds: ['form'] } : undefined, 'explain');
       },
     });
   expect(userActions).toEqual(['open-step', 'finish-step']);
@@ -134,7 +137,7 @@ it('selects an approved alternative control when the primary control is unavaila
   expect(execute.mock.calls[0][0]).toMatchObject({ controlId: 'open-alt', completionSignal: 'opened' });
 });
 
-it('replans through an approved alternative workflow after a failed path', async () => {
+it('stops without retrying or replanning when completion evidence is missing', async () => {
   const { host, execute } = fixture({ alternativeWorkflow: true });
   host.waitForCompletion = async (action) => action.workflowId === 'primary' ? null : {
     signal: action.completionSignal, revision: 1,
@@ -142,10 +145,10 @@ it('replans through an approved alternative workflow after a failed path', async
   host.readCompletionRevision = () => 0;
   const engine = new NavigatorNavigationEngine({ host, knowledge: host.loadKnowledge.bind(host), mode: 'demo',
     maxRetries: 0, maxReplans: 1, transitionTimeoutMs: 200 });
-  const result = await engine.execute({ sessionId: 'three', featureId: 'feature', workflowId: 'primary' },
-    new AbortController().signal);
-  expect(result.plan.workflow.id).toBe('alternate-path');
-  expect(execute.mock.calls.map(([action]) => action.workflowId)).toEqual(['primary', 'alternate-path']);
+  await expect(engine.execute({ sessionId: 'three', featureId: 'feature', workflowId: 'primary' },
+    new AbortController().signal)).rejects.toBeInstanceOf(NavigatorCompletionVerificationError);
+  expect(execute).toHaveBeenCalledOnce();
+  expect(execute.mock.calls[0][0].workflowId).toBe('primary');
 });
 
 it('immediately replans Explainer when registered user navigation advances unexpectedly', async () => {
@@ -158,7 +161,7 @@ it('immediately replans Explainer when registered user navigation advances unexp
       awaitAction: async (action) => {
         attempted.push(action.workflowId);
         if (action.workflowId === 'primary') throw new NavigatorReplanRequiredError();
-        complete(action.completionSignal);
+        complete(action.completionSignal, undefined, 'changed');
       },
     });
   expect(attempted).toEqual(['primary', 'alternate-path']);
@@ -174,14 +177,35 @@ it('blocks unauthorized features before resolving or executing controls', async 
   expect(execute).not.toHaveBeenCalled();
 });
 
-it('stops at the configured recovery boundary instead of looping', async () => {
+it('stops safely when the action throws after dispatch instead of retrying it', async () => {
   const { host, execute } = fixture();
-  host.waitForCompletion = async () => null;
+  host.execute = vi.fn(async () => { throw new Error('Host action result was uncertain.'); });
   const progress: NavigatorNavigationProgress[] = [];
   const engine = new NavigatorNavigationEngine({ host, knowledge: host.loadKnowledge.bind(host), mode: 'demo',
     maxRetries: 0, maxReplans: 0, onProgress: (event) => progress.push(event) });
   await expect(engine.execute({ sessionId: 'four', featureId: 'feature', workflowId: 'primary' },
-    new AbortController().signal)).rejects.toThrow('recovery limit');
-  expect(execute).toHaveBeenCalledOnce();
+    new AbortController().signal)).rejects.toBeInstanceOf(NavigatorCompletionVerificationError);
+  expect(host.execute).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalled();
   expect(progress.at(-1)?.phase).toBe('blocked');
+});
+
+it('cancels while awaiting host verification without attempting another action', async () => {
+  const { host, execute } = fixture();
+  let markWaiting!: () => void;
+  const waiting = new Promise<void>((resolve) => { markWaiting = resolve; });
+  host.waitForCompletion = (_action, signal) => {
+    markWaiting();
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  };
+  const controller = new AbortController();
+  const engine = new NavigatorNavigationEngine({ host, knowledge: host.loadKnowledge.bind(host), mode: 'demo' });
+  const running = engine.execute({ sessionId: 'cancelled', featureId: 'feature', workflowId: 'primary' },
+    controller.signal);
+  await waiting;
+  controller.abort(new DOMException('Cancelled by user.', 'AbortError'));
+  await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+  expect(execute).toHaveBeenCalledOnce();
 });

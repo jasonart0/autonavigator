@@ -2,7 +2,7 @@
 
 Auto Navigator is a reusable Angular library for host-approved product guidance, narrated demonstrations, interactive explanations, and synthetic workflow testing. The library owns reusable intelligence, discovery, planning, execution, session, voice, and QA infrastructure. The consuming application remains authoritative for authentication, permissions, controls, actions, environment identity, persistence, and backend credentials.
 
-Version `1.0.17` supports Angular 21.2 directly and provides a separately built Angular 19.2 compatibility package.
+Version `1.0.18` supports Angular 21.2 directly and provides a separately built Angular 19.2 compatibility package.
 
 ## Capabilities
 
@@ -47,20 +47,20 @@ lib/src/lib/
   http-providers.ts authenticated same-origin transport adapters
 ```
 
-The optional Node export, `auto-navigator/server`, keeps provider credentials and project-assistant operations outside browser bundles.
+The optional Node export, `auto-navigator/server`, keeps provider credentials and project-assistant operations outside browser bundles. Authorized host integrations can use its Playwright adapter to discover labeled synthetic form fields and verify entries without forwarding values to GPT.
 
 ## Installation
 
 Angular 21.2:
 
 ```powershell
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.17.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.18.tgz"
 ```
 
 Angular 19.2:
 
 ```powershell
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.17-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.18-ng19.0.tgz"
 ```
 
 After explicit registry publication, install with `npm.cmd install auto-navigator`.
@@ -140,10 +140,12 @@ Demo is the default experience. Demo preserves user-controlled actions.
 
 ## Configuration and dependency injection
 
-Call `provideAutoNavigator(config)` once. Configuration centralizes branding, locale, enabled features, session timeout, voice providers, observation, preparation, strategies, automatic Demo authorization, and automated Test authorization. Authorized knowledge is warmed and shared after authentication so the first prompt does not repeat catalogue loading; host access and knowledge-change callbacks invalidate it. Upcoming narration is prefetched by default for non-streaming voice providers; set `prefetchNarration: false` to disable it. Configured hosts can use `providerFirst: true` so authenticated backend AI decides every new request while the local catalogue remains only a verified control allowlist. Use `walkthroughStepPauseMs` for a short post-click pacing interval.
+Call `provideAutoNavigator(config)` once. Configuration centralizes branding, locale, enabled features, session timeout, voice providers, observation, preparation, strategies, automatic Demo authorization, and automated Test authorization. Authorized knowledge is warmed and shared after authentication so the first prompt does not repeat catalogue loading; host access and knowledge-change callbacks invalidate it. Upcoming narration is prefetched by default, including when progressive voice playback is available; set `prefetchNarration: false` to disable it. Configured hosts can use `providerFirst: true` so authenticated backend AI decides every new request while the local catalogue remains only a verified control allowlist. Use `walkthroughStepPauseMs` for a short post-click pacing interval.
+
+Automatic form entry requires a host-provided `providers.demoData.resolveValue(field, signal)` callback. It receives only the discovered feature ID, field label, input type, and required status; its returned user-provided or authorized synthetic value stays in the host/browser and is never included in the GPT control-selection request. Without a resolver, Demo does not invent or enter form data. The Node Playwright runner's `discoverForm()` similarly returns field metadata, not current field values; mutating actions require an authorized synthetic account, `allowMutations`, and explicit `confirmAction`.
 
 
-For backend GPT reasoning, set `AN_GPT_API_KEY` only in the protected backend environment file. `AUTO_NAVIGATOR_OPENAI_API_KEY` remains a compatibility fallback. For backend Deepgram speech-to-text and narration, pass `deepgram: { envFile }` to `createNavigatorProjectAssistant()` and set `AN_DEEPGRAM_API_KEY` in that same protected file. `AN_DEEPGRAM_MODEL` selects speech-to-text and defaults to `nova-3`; `AN_DEEPGRAM_TTS_MODEL` selects an Aura voice and defaults to `aura-2-thalia-en`. Set `speech: false` or `transcription: false` in the Deepgram options only when that operation should explicitly fall back to OpenAI. Never expose these values in Angular configuration or browser bundles.
+For backend GPT reasoning, set `AN_GPT_API_KEY` only in the protected backend environment file. `AUTO_NAVIGATOR_OPENAI_API_KEY` remains a compatibility fallback. For backend Deepgram speech-to-text and narration, pass `deepgram: { envFile }` to `createNavigatorProjectAssistant()` and set `AN_DEEPGRAM_API_KEY` in that same protected file. Audio responses stream progressively to compatible browsers while the next narration line can be prefetched during the current step. `AN_DEEPGRAM_MODEL` selects speech-to-text and defaults to `nova-3`; `AN_DEEPGRAM_TTS_MODEL` selects an Aura voice and defaults to `aura-2-thalia-en`. Set `speech: false` or `transcription: false` in the Deepgram options only when that operation should explicitly fall back to OpenAI. Never expose these values in Angular configuration or browser bundles.
 
 ## Host responsibilities
 

@@ -1,4 +1,4 @@
-import type { NavigatorDemoProvider, NavigatorDemoRequest, NavigatorFeature } from '../core/contracts';
+import type { NavigatorDemoField, NavigatorDemoProvider, NavigatorDemoRequest, NavigatorFeature } from '../core/contracts';
 import { bounded } from '../core/runtime';
 import { finalizesDemo } from '../core/policy';
 
@@ -7,7 +7,7 @@ interface Candidate {
   element: HTMLElement;
   label: string;
   action: Action;
-  sample?: string;
+  field?: NavigatorDemoField;
 }
 
 interface DemoRun {
@@ -21,12 +21,16 @@ interface DemoRun {
   clearHighlight(): void;
   say(text: string): Promise<void>;
   confirm(message: string): Promise<boolean>;
+  resolveValue?(field: NavigatorDemoField, signal: AbortSignal): Promise<string | boolean | undefined>;
   stop(): void;
   draftOnly?: boolean;
 }
 
 const controlSelector = 'button, a[href], [role="tab"], [role="button"], input, textarea, select';
 const deniedLabel = /\b(?:password|passphrase|log\s*out|sign\s*out|access token|api key|secret|credentials|credit card|card number|ssn)\b/i;
+const supportedInputTypes = new Set([
+  'text', 'search', 'email', 'tel', 'url', 'number', 'date', 'time', 'datetime-local', 'month', 'week',
+]);
 const clean = (text: string | null | undefined) => (text ?? '').trim().replace(/\s+/g, ' ');
 const key = (text: string) => clean(text).normalize('NFKC').replace(/\s*[:*]+$/, '').toLowerCase();
 
@@ -37,22 +41,12 @@ function visible(element: HTMLElement): boolean {
     element.ownerDocument.defaultView?.getComputedStyle(element).visibility !== 'hidden';
 }
 
-function sampleFor(field: HTMLInputElement | HTMLTextAreaElement, label: string): string | undefined {
-  if (field instanceof HTMLTextAreaElement) return 'Sample notes for a Navigator demo.';
-  switch (field.type) {
-    case 'text':
-    case 'search': return /\bfirst\b/i.test(label) ? 'Sample' : /\blast\b/i.test(label) ? 'Demo' : 'Sample Demo';
-    case 'email': return 'navigator@example.invalid';
-    case 'tel': return '2025550100';
-    case 'url': return 'https://example.invalid';
-    case 'date': return field.min || new Date().toISOString().slice(0, 10);
-    case 'time': return field.min || '09:00';
-    case 'number': return field.min || '1';
-    default: return;
-  }
-}
-
-function describe(element: HTMLElement, labels: ReadonlyMap<string, string>): Candidate | undefined {
+function describe(
+  element: HTMLElement,
+  featureId: string,
+  labels: ReadonlyMap<string, string>,
+  canResolveValue: boolean,
+): Candidate | undefined {
   if (!visible(element)) return;
   const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
     element instanceof HTMLSelectElement ? element : undefined;
@@ -62,17 +56,24 @@ function describe(element: HTMLElement, labels: ReadonlyMap<string, string>): Ca
   const label = labels.get(key(text));
   if (!label || deniedLabel.test(label)) return;
   if (field instanceof HTMLSelectElement) {
-    if (field.multiple || field.value) return;
-    const option = Array.from(field.options).find((option) => option.value && !option.disabled &&
-      !option.closest('optgroup[disabled]') && labels.has(key(option.text)));
-    if (option) return { element, label, action: 'select', sample: option.value };
-    return;
+    if (!canResolveValue || field.multiple || field.value) return;
+    return { element, label, action: 'select', field: {
+      featureId, label, type: 'select', required: field.required || field.getAttribute('aria-required') === 'true',
+    } };
   }
   if (field) {
-    if (field.value || field.readOnly || field.autocomplete === 'current-password') return;
-    const sample = sampleFor(field, label);
-    if (sample) return { element, label, action: 'fill', sample: field.maxLength >= 0 ? sample.slice(0, field.maxLength) : sample };
-    return;
+    if (!canResolveValue || field.readOnly) return;
+    if (field instanceof HTMLInputElement && ['checkbox', 'radio'].includes(field.type)) {
+      if (field.checked) return;
+      return { element, label, action: 'check', field: {
+        featureId, label, type: field.type, required: field.required || field.getAttribute('aria-required') === 'true',
+      } };
+    }
+    if (field.value || field instanceof HTMLInputElement && !supportedInputTypes.has(field.type)) return;
+    return { element, label, action: 'fill', field: {
+      featureId, label, type: field instanceof HTMLTextAreaElement ? 'textarea' : field.type,
+      required: field.required || field.getAttribute('aria-required') === 'true',
+    } };
   }
   if (element instanceof HTMLAnchorElement &&
       (element.origin !== element.ownerDocument.location?.origin || (element.target && element.target !== '_self') ||
@@ -83,11 +84,17 @@ function describe(element: HTMLElement, labels: ReadonlyMap<string, string>): Ca
   return { element, label, action: 'click' };
 }
 
-function candidates(document: Document, labels: ReadonlyMap<string, string>, used: ReadonlySet<HTMLElement>): Candidate[] {
+function candidates(
+  document: Document,
+  featureId: string,
+  labels: ReadonlyMap<string, string>,
+  used: ReadonlySet<HTMLElement>,
+  canResolveValue: boolean,
+): Candidate[] {
   const groups = new Map<string, Candidate[]>();
   const dialog = Array.from(document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"]')).filter(visible).at(-1);
   for (const element of (dialog ?? document).querySelectorAll<HTMLElement>(controlSelector)) {
-    const candidate = describe(element, labels);
+    const candidate = describe(element, featureId, labels, canResolveValue);
     if (!candidate) continue;
     const identity = `${candidate.action}:${candidate.label}`;
     const group = groups.get(identity) ?? [];
@@ -102,21 +109,46 @@ function fingerprint(document: Document, labels: ReadonlyMap<string, string>): s
     .filter(visible).map((element) => clean(element.textContent));
   // Live alerts stay in the browser. Only the fact that the screen changed is used.
   return JSON.stringify([document.location?.pathname, alerts,
-    candidates(document, labels, new Set()).map(({ label, action, element }) => [label, action,
+    candidates(document, '', labels, new Set(), true).map(({ label, action, element }) => [label, action,
       element.getAttribute('aria-expanded'), element.getAttribute('aria-selected')])]);
 }
 
-function apply(candidate: Candidate): void {
-  const { element, action, sample } = candidate;
+function apply(candidate: Candidate, value?: string | boolean): void {
+  const { element, action } = candidate;
   if (action === 'click') {
     element.click();
     return;
   }
+  if (action === 'check') {
+    if (value !== true || !(element instanceof HTMLInputElement) ||
+        !['checkbox', 'radio'].includes(element.type))
+      throw new Error('The host did not provide an authorized form selection.');
+    element.checked = true;
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!element.checked) throw new Error('The authorized form selection could not be applied.');
+    return;
+  }
+  if (typeof value !== 'string' || !value)
+    throw new Error('The host did not provide an authorized form value.');
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLSelectElement))
+    throw new Error('The selected form field is no longer available.');
+  if (action === 'select') {
+    if (!(element instanceof HTMLSelectElement) || !Array.from(element.options).some((option) =>
+      option.value === value && !option.disabled && !option.closest('optgroup[disabled]')))
+      throw new Error('The authorized option is unavailable.');
+  } else if ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
+      element.maxLength >= 0 && value.length > element.maxLength) {
+    throw new Error('The authorized form value exceeds the field limit.');
+  }
   const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype :
     element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, sample);
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value);
   element.dispatchEvent(new Event('input', { bubbles: true }));
   element.dispatchEvent(new Event('change', { bubbles: true }));
+  if (element.value !== value || !element.checkValidity())
+    throw new Error('The authorized form value did not pass field validation.');
 }
 
 function waitForChange(document: Document, signal: AbortSignal, changed: () => boolean): Promise<boolean> {
@@ -153,7 +185,7 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
 
   for (let step = 1; step <= 14; step++) {
     await run.whenReady(check);
-    const available = candidates(document, labels, used)
+    const available = candidates(document, feature.id, labels, used, !!run.resolveValue)
       .filter(allowed)
       .sort((a, b) => score(b.label) - score(a.label)).slice(0, 48);
     if (!available.length) break;
@@ -163,9 +195,14 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
     if (choice.controlId === null) break;
     const candidate = available[controls.findIndex(({ id }) => id === choice.controlId)];
     if (!candidate || !choice.instruction) throw new Error('The selected demo control is unavailable.');
-    const { element, label, action, sample } = candidate;
-    const current = () => candidates(document, labels, used).find((item) => item.element === element &&
-      item.label === label && item.action === action && item.sample === sample &&
+    const { element, label, action, field } = candidate;
+    const value = field ? await run.resolveValue?.(field, signal) : undefined;
+    if (field && (value === undefined || value === false)) {
+      used.add(element);
+      continue;
+    }
+    const current = () => candidates(document, feature.id, labels, used, !!run.resolveValue).find((item) => item.element === element &&
+      item.label === label && item.action === action &&
       allowed(item));
     await run.whenReady(() => {
       check();
@@ -185,7 +222,7 @@ export async function runAutomaticDemo(run: DemoRun, feature: NavigatorFeature, 
       const verified = current();
       if (!verified) throw new Error('The selected demo control changed.');
       const snapshot = fingerprint(document, labels);
-      apply(verified);
+      apply(verified, value);
       return snapshot;
     });
     const changed = await waitForChange(document, signal, () => fingerprint(document, labels) !== before);

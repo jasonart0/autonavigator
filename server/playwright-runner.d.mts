@@ -15,6 +15,15 @@ export type NavigatorPlaywrightAction =
   | { kind: 'press'; key: string }
   | { kind: 'fill' | 'selectOption'; value: string | ((request: NavigatorQaRunnerActionRequest, signal: AbortSignal) => string | Promise<string>) };
 
+export interface NavigatorPlaywrightFormField {
+  controlId: string;
+  label: string;
+  type: string;
+  required: boolean;
+  valid: boolean;
+  optionCount: number;
+}
+
 export interface NavigatorPlaywrightControl {
   locator: NavigatorPlaywrightLocator;
   action: NavigatorPlaywrightAction;
@@ -29,6 +38,12 @@ export interface NavigatorPlaywrightRunnerOptions {
   controls: Readonly<Record<string, NavigatorPlaywrightControl>>;
   authorize(request: NavigatorQaRunnerActionRequest, signal: AbortSignal): boolean | Promise<boolean>;
   isSyntheticAccount(request: NavigatorQaRunnerActionRequest, signal: AbortSignal): boolean | Promise<boolean>;
+  resolveFormValue?(
+    field: NavigatorPlaywrightFormField,
+    request: NavigatorQaRunnerActionRequest,
+    signal: AbortSignal,
+  ): string | boolean | undefined | Promise<string | boolean | undefined>;
+  confirmAction?(request: NavigatorQaRunnerActionRequest, signal: AbortSignal): boolean | Promise<boolean>;
   allowMutations?: boolean;
   headless?: boolean;
   screenshot?: 'off' | 'on-failure' | 'always';
@@ -37,8 +52,13 @@ export interface NavigatorPlaywrightRunnerOptions {
 
 export interface NavigatorPlaywrightRunner extends NavigatorQaRunnerTransport {
   verifyControl(runId: string, controlId: string, expectation?: {
-    visible?: boolean; enabled?: boolean; checked?: boolean;
+    visible?: boolean; enabled?: boolean; checked?: boolean; value?: string; valid?: boolean;
   }): Promise<boolean>;
+  /** Inspects visible, labeled fields in an authorized synthetic-account session without reading field values. */
+  discoverForm(
+    request: NavigatorQaRunnerActionRequest,
+    signal?: AbortSignal,
+  ): Promise<readonly NavigatorPlaywrightFormField[]>;
   navigate(runId: string, destination: string): Promise<void>;
   closeAll(): Promise<void>;
   executeAction(request: NavigatorQaRunnerActionRequest, signal?: AbortSignal): Promise<NavigatorQaRunnerActionReceipt>;

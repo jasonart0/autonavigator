@@ -224,7 +224,14 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
   const base = createNavigatorProjectBridge({ endpoint, isAuthenticated, onAccessChanged, headers });
   const transport = createNavigatorHttpProviders({ endpoint, voiceInput: ui.voiceInput,
     automaticDemo: !!ui.automaticDemo, headers });
-  let revision = 0;
+  const completionRevisions = new Map<string, number>();
+  const pendingCompletions = new Map<string, NavigatorActionContext>();
+  const completionKey = (sessionId: string, signal: string) => `${sessionId}\u0000${signal}`;
+  const sameAction = (left: NavigatorActionContext, right: NavigatorActionContext) =>
+    left.sessionId === right.sessionId && left.featureId === right.featureId &&
+    left.workflowId === right.workflowId && left.stepId === right.stepId &&
+    left.controlId === right.controlId && left.completionSignal === right.completionSignal &&
+    left.previousRevision === right.previousRevision;
   const permitted = (key?: string) => isAuthenticated() && (!key || hasPermission?.(key) === true);
   const visible = (element: HTMLElement | null | undefined) =>
     element?.isConnected && element.getClientRects().length > 0 && element.tagName !== 'IFRAME';
@@ -343,27 +350,53 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
     async execute(action, signal) {
       signal.throwIfAborted();
       const { demo, step } = checkedStep(action);
-      if (!step.opens || target(demo, step.opens)) return;
+      const key = completionKey(action.sessionId, action.completionSignal);
+      const revision = completionRevisions.get(key) || 0;
+      if (revision !== action.previousRevision || pendingCompletions.has(key))
+        throw new Error('The action completion context is stale.');
+      if (step.opens && target(demo, step.opens))
+        throw new Error('The expected destination was already visible before this action.');
       const control = target(demo, step.target);
       if (!control || control.matches(':disabled, [aria-disabled="true"], button[type="submit"], input[type="submit"], button[type="reset"]') ||
           (control instanceof HTMLButtonElement && control.form && control.type !== 'button') ||
           (ui.liveNavigationOnly && finalizesDemo(control)))
         throw new Error('The approved navigation control is unavailable.');
-      if (control.matches('[role="tab"][aria-selected="true"]')) return;
-      if (step.opens.scope === 'dialog' && demo.dialog &&
+      if (control.matches('[role="tab"][aria-selected="true"]'))
+        throw new Error('The approved navigation control is already selected.');
+      if (step.opens?.scope === 'dialog' && demo.dialog &&
           find(document, { selector: demo.dialog.selector, first: true }))
         throw new Error('Another dialog is already open.');
-      control.click();
+      pendingCompletions.set(key, { ...action });
+      try {
+        control.click();
+      } catch (error) {
+        pendingCompletions.delete(key);
+        throw error;
+      }
     },
-    readCompletionRevision: () => revision,
+    readCompletionRevision(completionSignal, sessionId = '') {
+      return completionRevisions.get(completionKey(sessionId, completionSignal)) || 0;
+    },
     async waitForCompletion(action, signal) {
-      return observed(() => {
-        const { demo, step } = checkedStep(action);
-        if (target(demo, step.opens ?? step.target)) {
-          return { signal: action.completionSignal, revision: ++revision };
-        }
-        return undefined;
-      }, signal);
+      const key = completionKey(action.sessionId, action.completionSignal);
+      const pending = pendingCompletions.get(key);
+      if (!pending || !sameAction(pending, action))
+        throw new Error('No matching executed action is awaiting host verification.');
+      try {
+        return await observed(() => {
+          const { demo, step } = checkedStep(action);
+          const current = pendingCompletions.get(key);
+          if (!current || !sameAction(current, action)) return undefined;
+          if (!target(demo, step.opens ?? step.target)) return undefined;
+          const revision = (completionRevisions.get(key) || 0) + 1;
+          completionRevisions.set(key, revision);
+          pendingCompletions.delete(key);
+          return { signal: action.completionSignal, revision };
+        }, signal);
+      } finally {
+        const current = pendingCompletions.get(key);
+        if (current && sameAction(current, action)) pendingCompletions.delete(key);
+      }
     },
   };
   return {

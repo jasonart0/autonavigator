@@ -103,8 +103,9 @@ function helpModule(input, knowledge) {
 
 const demoInstruction = {
   click: (label) => `Click ${label}.`,
-  fill: (label) => `Enter a sample value in ${label}.`,
-  select: (label) => `Choose a sample option in ${label}.`,
+  fill: (label) => `Enter the authorized value in ${label}.`,
+  select: (label) => `Choose the authorized option in ${label}.`,
+  check: (label) => `Select ${label}.`,
 };
 
 function demoControls(input, knowledge) {

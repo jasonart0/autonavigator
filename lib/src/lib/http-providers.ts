@@ -83,6 +83,9 @@ export function createNavigatorHttpProviders(
       async synthesize(request, signal) {
         return (await post('speech', request, signal)).blob();
       },
+      async stream(request, signal) {
+        return post('speech', request, signal);
+      },
     },
     transcription: options.voiceInput ? {
       async transcribe(audio, signal) {

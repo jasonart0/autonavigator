@@ -100,7 +100,7 @@ export async function runWalkthrough(
         session.document,
         step.guideEvent || 'click',
         () => session.control(location),
-        () => host.readCompletionRevision?.(action.completionSignal) ?? previousRevision,
+        () => host.readCompletionRevision?.(action.completionSignal, session.id) ?? previousRevision,
         () => session.canAcceptInput() && permitted(host, feature.permission) &&
           permitted(host, action.permission),
         attemptSignal,

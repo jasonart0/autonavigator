@@ -44,7 +44,7 @@ export function createNavigatorDeepgram(options?: NavigatorDeepgramOptions): {
 
 export interface NavigatorOpenAI {
   pickDemoControl(input: { feature: string; request: string; controls: readonly {
-    id: string; label: string; action: 'click' | 'fill' | 'select';
+    id: string; label: string; action: 'click' | 'fill' | 'select' | 'check';
   }[]; completed: readonly string[] }, signal?: AbortSignal): Promise<string | null>;
   /** Input must be rebuilt from the authenticated user's approved host catalogue. */
   explain(
