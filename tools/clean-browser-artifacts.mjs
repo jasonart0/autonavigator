@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 const dist = realpathSync(resolve(import.meta.dirname, '../dist'));
-const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../projects/auto-navigator/package.json'), 'utf8'));
+const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../lib/package.json'), 'utf8'));
 const retainedArchives = new Set([`auto-navigator-${version}.tgz`, `auto-navigator-${version}-ng19.0.tgz`]);
 for (const entry of readdirSync(dist, { withFileTypes: true })) {
   if (entry.isFile() && /^auto-navigator-[0-9].*\.tgz$/.test(entry.name) && !retainedArchives.has(entry.name)) {

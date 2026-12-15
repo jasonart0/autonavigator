@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'node:path';
 
-const source = resolve(import.meta.dirname, '../projects/auto-navigator/src');
+const source = resolve(import.meta.dirname, '../lib/src');
 const walk = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
   entry.isDirectory() ? walk(join(directory, entry.name)) : [join(directory, entry.name)]);
 const files = walk(source).filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts'));

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createNavigatorPlaywrightRunner } from '../projects/auto-navigator/server/playwright-runner.mjs';
+import { createNavigatorPlaywrightRunner } from '../server/playwright-runner.mjs';
 
 const modulePath = process.env.NAVIGATOR_PLAYWRIGHT_MODULE;
 if (!modulePath) throw new Error('Set NAVIGATOR_PLAYWRIGHT_MODULE to the host-owned Playwright module.');

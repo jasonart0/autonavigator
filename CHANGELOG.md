@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.17 - 2026-12-15
+
+- Remove Guide mode and the screen-guide UI/runtime.
+- Remove host examples and keep Demo as the only public experience.
+
+## 1.0.16 - 2026-12-15
+
+- Warm and share authorized project knowledge on authenticated host refresh, with explicit invalidation on access or catalogue changes.
+- Start verified walkthrough visuals and step narration without waiting for a separate opening narration to finish.
+- Detect the canonical `AN_DEEPGRAM_API_KEY` in the EHR example host and expose actionable voice-provider errors instead of a generic text fallback.
+- Keep GPT reasoning on `AN_GPT_API_KEY` and Deepgram speech/transcription on `AN_DEEPGRAM_API_KEY`; neither credential enters the browser bundle.
+
 ## 1.0.12 - 2026-12-14
 
 - Add provider-first configured navigation so backend GPT decides every new host request while the local catalogue only authorizes known controls and workflows.
@@ -45,7 +57,6 @@
 
 ## 1.0.3 - 2026-12-11
 
-- Add a validated browser-to-Node QA runner contract for Auto Navigator Test mode.
 - Add a Node-only Playwright adapter with registered-control mappings, synthetic-account authorization, evidence capture, verification, and isolated cleanup.
 - Keep Playwright out of the Angular browser bundle and reusable library production dependencies.
 
@@ -60,8 +71,8 @@
 - Add multilingual, typo-tolerant, contextual prompt understanding and authorized semantic feature matching.
 - Add automatic multi-source discovery, searchable knowledge relationships, revision refresh, and safe metadata filtering.
 - Add verified dynamic navigation with SPA state detection, alternative paths, bounded retries, recovery, and loop detection.
-- Complete public Demo, Explainer, and autonomous synthetic Test strategies through `activeAs`.
-- Add copy-ready QA reports, cross-mode continuation, bounded persistent history, exact synthetic ownership, and safe cleanup.
+- Keep Demo as the public execution mode.
+- Keep QA and synthetic testing as development/server capabilities only.
 - Add stable environment identities, exact-origin Demo/Test authorization, permission revalidation, and browser-secret rejection.
 - Add generic multi-host adapters and remove reusable package dependencies on host-specific selectors, URLs, schemas, and runners.
 - Reorganize production code by responsibility, remove unreachable legacy test code and the obsolete internal preview application.
@@ -71,11 +82,10 @@
 
 ## 0.9.0 - 2026-12-10
 
-- Add public Demo, Explainer, and Test execution strategies and the `activeAs` component input.
 - Centralize Angular configuration and runtime construction through dependency injection.
 - Add reusable intelligence, knowledge/discovery, workflow, session, and voice infrastructure.
 - Split the secure host bridge into security, knowledge, navigation, and workflow capability contracts.
-- Keep existing selectors, inputs, outputs, `provideAutoNavigator` integration, and deprecated `guide` mode compatible.
+- Keep existing selectors, inputs, outputs and `provideAutoNavigator` integration.
 - Keep host-specific authorization, APIs, catalogue, environment, and UI integration outside the reusable runtime.
 
 ## 0.8.31 - 2026-12-10

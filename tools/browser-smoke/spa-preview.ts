@@ -98,7 +98,7 @@ async function eventually(test: () => boolean, message: string) {
 async function run() {
   const initialUrl = location.href;
   await bootstrapApplication(SpaFixture, { providers: [provideAutoNavigator({
-    applicationName: 'Synthetic SPA', defaultMode: 'demo', hostBridge: bridge,
+    applicationName: 'Synthetic SPA', hostBridge: bridge,
     preparation: { revision: () => `synthetic-spa:${registry.version}`, onStatus: (value) => { status = value; },
       store: { read: async (key) => cache.get(key), write: async (key, value) => { cache.set(key, value); } } },
     observation: { root: () => workspace, onChange: (_, controls) => { observed = controls; } },

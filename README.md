@@ -1,8 +1,8 @@
-# Auto Navigator
+﻿# Auto Navigator
 
 Auto Navigator is a reusable Angular library for host-approved product guidance, narrated demonstrations, interactive explanations, and synthetic workflow testing. The library owns reusable intelligence, discovery, planning, execution, session, voice, and QA infrastructure. The consuming application remains authoritative for authentication, permissions, controls, actions, environment identity, persistence, and backend credentials.
 
-Version `1.0.12` supports Angular 21.2 directly and provides a separately built Angular 19.2 compatibility package.
+Version `1.0.17` supports Angular 21.2 directly and provides a separately built Angular 19.2 compatibility package.
 
 ## Capabilities
 
@@ -10,8 +10,6 @@ Version `1.0.12` supports Angular 21.2 directly and provides a separately built 
 - Host-authorized feature discovery, indexed knowledge, relationships, prerequisites, permissions, and refresh events.
 - Dynamic workflow planning with SPA state verification, bounded retries, alternative paths, and loop detection.
 - Demo mode with an animated virtual cursor, highlights, narration, transition verification, and concise location answers.
-- Explainer mode with a visible real cursor, user-controlled actions, verified progress, recovery, and follow-up questions.
-- Test mode with UI, workflow, and authorized end-to-end levels; synthetic data ownership; cleanup; and evidence-based statuses.
 - Markdown/plain-text QA reports, persistent sanitized history, failed-test reruns, and cross-mode continuation.
 - Immediate stop, pause/resume, voice controls, interruption handling, and cancellation of late async work.
 - Generic adapters for multiple unrelated hosts without application-specific selectors, URLs, schemas, or module names.
@@ -31,7 +29,7 @@ NavigatorHostBridge / NavigatorEnvironmentAuthority
                          |
   intelligence -> knowledge index -> workflow planner
                          |
-       Demo | Explainer | Test execution strategies
+       Demo | Demo execution modes
                          |
        session + voice + reporting + recovery
 ```
@@ -39,10 +37,10 @@ NavigatorHostBridge / NavigatorEnvironmentAuthority
 Production source is organized by responsibility:
 
 ```text
-projects/auto-navigator/src/lib/
+lib/src/lib/
   core/          contracts, DI, runtime, policy, security, host adapter
   intelligence/  prompts, discovery, knowledge index and sources
-  navigation/    planning, controls, workflows, Demo and Explainer execution
+  navigation/    planning, controls, workflows, Demo and Demo execution
   session/       audio, microphone, narration, recording and toolbar lifecycle
   testing/       automated Test execution, reports, history and ownership
   auto-navigator.*  standalone Shadow DOM component
@@ -56,13 +54,13 @@ The optional Node export, `auto-navigator/server`, keeps provider credentials an
 Angular 21.2:
 
 ```powershell
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.12.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.17.tgz"
 ```
 
 Angular 19.2:
 
 ```powershell
-npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.12-ng19.0.tgz"
+npm.cmd install "D:\auto navigator\dist\auto-navigator-1.0.17-ng19.0.tgz"
 ```
 
 After explicit registry publication, install with `npm.cmd install auto-navigator`.
@@ -127,33 +125,23 @@ export const appConfig: ApplicationConfig = {
 
 ```html
 <auto-navigator
-  activeAs="explainer"
   [voice]="true"
   [microphone]="true"
   (navigationProgressChanged)="onProgress($event)"
-  (qaReportChanged)="onReport($event)"
 />
 ```
 
 Mount the component once in the host layout. Do not copy library engines into the host.
 
-## Component API and execution modes
+## Component API
 
-`activeAs` accepts:
+Demo is the default experience. Demo preserves user-controlled actions.
 
-- `demo`: performs only registered, authorized demonstration actions and verifies every transition.
-- `explainer`: highlights and explains the next registered control, waits for the user, and never clicks for them.
-- `test`: executes an authorized synthetic QA plan and records `PASS`, `FAIL`, `SKIPPED`, `BLOCKED`, or `NOT VERIFIED` evidence.
-
-Omitting `activeAs` preserves existing configuration-driven behavior. The deprecated `guide` configuration alias remains compatible.
-
-Boolean inputs include `recording`, `dialog`, `voice`, `microphone`, `transcript`, `speed`, `deviceSelection`, `voiceCall`, `pause`, `stop`, and `screenGuide`. Outputs include `coverageChanged`, `navigationProgressChanged`, `testReportChanged`, `qaReportChanged`, and `qaHistoryChanged`.
 
 ## Configuration and dependency injection
 
-Call `provideAutoNavigator(config)` once. Configuration centralizes branding, locale, enabled features, session timeout, voice providers, observation, preparation, strategies, automatic Demo authorization, and automated Test authorization. Upcoming narration is prefetched by default for non-streaming voice providers; set `prefetchNarration: false` to disable it. Configured hosts can use `providerFirst: true` so authenticated backend AI decides every new request while the local catalogue remains only a verified control allowlist. Use `walkthroughStepPauseMs` for a short post-click pacing interval.
+Call `provideAutoNavigator(config)` once. Configuration centralizes branding, locale, enabled features, session timeout, voice providers, observation, preparation, strategies, automatic Demo authorization, and automated Test authorization. Authorized knowledge is warmed and shared after authentication so the first prompt does not repeat catalogue loading; host access and knowledge-change callbacks invalidate it. Upcoming narration is prefetched by default for non-streaming voice providers; set `prefetchNarration: false` to disable it. Configured hosts can use `providerFirst: true` so authenticated backend AI decides every new request while the local catalogue remains only a verified control allowlist. Use `walkthroughStepPauseMs` for a short post-click pacing interval.
 
-Use `createNavigatorHttpProviders()` for authenticated same-origin routes. The backend `createNavigatorProjectAssistant()` owns a shared authorized `discovery` instance used by its GPT reasoning and available to host policy callbacks. Use the standalone `createNavigatorProjectDiscovery()` only when no project assistant is present. Use `createNavigatorProjectBridge()`, `createNavigatorKnowledgeLoader()`, `NavigatorKnowledgeIndex`, or `createCatalogueNavigator()` for their corresponding discovery models. `createEhrNavigator`, `EhrNavigatorComponent`, and `NavigatorEhrCatalogue` remain deprecated compatibility aliases and add no EHR-specific behavior.
 
 For backend GPT reasoning, set `AN_GPT_API_KEY` only in the protected backend environment file. `AUTO_NAVIGATOR_OPENAI_API_KEY` remains a compatibility fallback. For backend Deepgram speech-to-text and narration, pass `deepgram: { envFile }` to `createNavigatorProjectAssistant()` and set `AN_DEEPGRAM_API_KEY` in that same protected file. `AN_DEEPGRAM_MODEL` selects speech-to-text and defaults to `nova-3`; `AN_DEEPGRAM_TTS_MODEL` selects an Aura voice and defaults to `aura-2-thalia-en`. Set `speech: false` or `transcription: false` in the Deepgram options only when that operation should explicitly fall back to OpenAI. Never expose these values in Angular configuration or browser bundles.
 
@@ -164,9 +152,7 @@ The host must provide:
 - Authentication, session continuity, permission checks, and tenant/user isolation.
 - A permission-filtered feature catalogue and registered control IDs.
 - Authorized navigation/action implementations and exact completion signals.
-- Stable production/demo/test environment identity.
-- Synthetic fixture creation, backend verification, exact owned record IDs, and safe cleanup when Test mode is enabled.
-- Sanitized report/history persistence and retention limits when persistence is enabled.
+- Stable production/demo environment identity.
 - A secure backend for AI, speech, or transcription credentials.
 
 The library does not perform unrestricted DOM scanning. It consumes registered roots, metadata, and controls supplied through host contracts.
@@ -233,6 +219,6 @@ Before registry publication, verify package ownership/name availability, reposit
 
 ## Release limitations
 
-Library unit/integration tests, strict TypeScript compilation, Angular production build, package-content inspection, and compatibility build are release gates. Browser and real-host E2E results must be reported separately and never inferred from unit tests. The consuming host is responsible for installing the appropriate tarball and validating Demo, Explainer, and Test against its permissions and services.
+Library unit/integration tests, strict TypeScript compilation, Angular production build, package-content inspection, and compatibility build are release gates. Browser and real-host E2E results must be reported separately and never inferred from unit tests. The consuming host is responsible for installing the appropriate tarball and validating Demo against its permissions and services.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history and [LICENSE](LICENSE) for licensing.

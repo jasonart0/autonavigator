@@ -16,14 +16,14 @@ import { ngPackagr } from 'ng-packagr';
 
 const toolchain = realpathSync(dirname(fileURLToPath(import.meta.url)));
 const root = resolve(toolchain, '../..');
-const library = join(root, 'projects', 'auto-navigator');
+const library = join(root, 'lib');
 const dist = join(root, 'dist');
 const stage = mkdtempSync(join(toolchain, '.pack-'));
 const output = join(stage, 'output');
 const manifest = JSON.parse(readFileSync(join(library, 'package.json'), 'utf8'));
 const serverFiles = [
   'index.mjs', 'index.d.mts', 'project-discovery.mjs', 'project-assistant.mjs',
-  'prompt-understanding.mjs', 'configured-narration.mjs', 'manual-knowledge.mjs', 'provider-budget.mjs',
+  'prompt-understanding.mjs', 'manual-knowledge.mjs', 'provider-budget.mjs',
   'playwright-runner.mjs', 'playwright-runner.d.mts',
 ];
 
@@ -40,7 +40,7 @@ try {
   cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
   mkdirSync(join(stage, 'server'), { recursive: true });
   for (const file of serverFiles) {
-    cpSync(join(library, 'server', file), join(stage, 'server', file));
+    cpSync(join(root, 'server', file), join(stage, 'server', file));
   }
   writeJson(join(stage, 'package.json'), {
     ...manifest,

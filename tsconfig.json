@@ -29,10 +29,10 @@
   "files": [],
   "references": [
     {
-      "path": "./projects/auto-navigator/tsconfig.lib.json"
+      "path": "./lib/tsconfig.lib.json"
     },
     {
-      "path": "./projects/auto-navigator/tsconfig.spec.json"
+      "path": "./lib/tsconfig.spec.json"
     }
   ]
 }
