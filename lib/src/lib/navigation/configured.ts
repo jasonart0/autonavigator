@@ -426,7 +426,32 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           const askHost = () => transport.brain.explain({ ...input, context: {
             ...input.context, moduleName: safeText(readHelpModule?.(), 120),
           } }, signal);
-          if (providerFirst && discover && !selection) return askHost();
+          const explicitDemo = input.mode === 'demo' ||
+            /\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(input.request);
+          const explanationOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(input.request);
+          const registeredDemoWorkflowId = entry?.feature.presentation?.demoWorkflowId;
+          const exactRegisteredDemo = !selection && exact.length === 1 && !!entry?.demo &&
+            available(entry) && !!registeredDemoWorkflowId;
+          if (providerFirst && discover && !selection) {
+            if (!exactRegisteredDemo || !explicitDemo || explanationOnly) return askHost();
+            if (!entry || !registeredDemoWorkflowId) return askHost();
+            let context: NavigatorBrainDecision | undefined;
+            try {
+              context = await askHost();
+            } catch {
+              signal.throwIfAborted();
+            }
+            const contextFeature = input.features.find(({ id }) => id === context?.featureId);
+            const sameFeature = contextFeature && command(contextFeature.name) === command(entry.feature.name);
+            return {
+              intent: 'workflow',
+              featureId: entry.feature.id,
+              workflowId: registeredDemoWorkflowId,
+              explanation: sameFeature ? safeText(context?.explanation) ?? entry.feature.description
+                : entry.feature.description,
+              ...(sameFeature && safeText(context?.closing, 500) ? { closing: safeText(context?.closing, 500) } : {}),
+            };
+          }
           const innerOverview = /\b(?:all|every|inner|nested|sab|sare|saare|tamam)\s+(?:(?:inner|nested)\s+)?(?:tabs|views|sections|options|features)\b/i.test(input.request);
           if (!selection && discover && innerOverview) return askHost();
           if (!entry && !selection && !exact.length) {
@@ -481,9 +506,6 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
               explanation: (!entry.demo?.typedDemo || permitted(entry.feature.permission) ? entry.demo?.deniedMessage : undefined) ??
               'This feature is unavailable in your current app session.' };
           }
-          const explicitDemo = input.mode === 'demo' ||
-            /\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(input.request);
-          const explanationOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(input.request);
           const exactTitle = entry.demo && ui.navigateNamedTabs && requested === command(entry.feature.name);
           const namedDemo = (entry.demo?.preview || entry.demo?.typedDemo || exactTitle) &&
             !/^\s*(?:explain|what|where|tell me|how)\b/i.test(input.request);

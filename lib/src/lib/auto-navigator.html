@@ -128,7 +128,7 @@
           id="anv-request"
           #request
           [value]="prompt()"
-          (input)="prompt.set(request.value)"
+          (input)="updatePrompt(request.value)"
           (keydown)="submitRequestShortcut($event)"
           [placeholder]="placeholder"
           maxlength="500"
@@ -211,7 +211,7 @@
               @for (control of context.controls; track control.id) {
                 <li>
                   @if (control.question; as question) {
-                    <button type="button" (click)="prompt.set(question)">
+                    <button type="button" (click)="updatePrompt(question)">
                       {{ control.label }}
                     </button>
                   } @else {

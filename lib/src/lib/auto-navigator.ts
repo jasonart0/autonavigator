@@ -65,6 +65,9 @@ interface Run {
 }
 type WorkflowSelection = NonNullable<NavigatorBrainRequest['selectedWorkflow']>;
 
+const walkthroughVerificationMessage =
+  'The host could not verify this walkthrough. No further actions were taken.';
+
 function executionExplanation(
   feature: NavigatorKnowledge['features'][number],
   explanation: string,
@@ -643,10 +646,20 @@ export class AutoNavigatorComponent implements OnDestroy {
   protected addFeatureToPrompt(label: string): void {
     const feature = safeText(label, 120);
     if (!feature) return;
+    this.clearStaleVerificationNotice();
     this.prompt.update((current) => {
       const value = safeText(current, 500);
       return safeText(value ? `${value} ${feature}` : `Show me how to use ${feature}`, 500) ?? current;
     });
+  }
+
+  protected updatePrompt(value: string): void {
+    this.prompt.set(value);
+    this.clearStaleVerificationNotice();
+  }
+
+  private clearStaleVerificationNotice(): void {
+    if (!this.session() && this.notice() === walkthroughVerificationMessage) this.notice.set('');
   }
 
   private clearRequestContext(): void {
@@ -707,6 +720,7 @@ export class AutoNavigatorComponent implements OnDestroy {
       controller: new AbortController(),
     };
     this.session.set(run);
+    this.notice.set('');
     this.microphone.cancel();
     const timeoutMs = config.sessionTimeoutMs;
     if (typeof timeoutMs === 'number' && Number.isSafeInteger(timeoutMs) && timeoutMs > 0) {
@@ -1180,7 +1194,7 @@ export class AutoNavigatorComponent implements OnDestroy {
         this.finishCoverage(run, 'blocked');
         const knowledgeMessage = knowledgeErrorMessage(error);
         this.fail(
-          knowledgeMessage || 'The host could not verify this walkthrough. No further actions were taken.',
+          knowledgeMessage || walkthroughVerificationMessage,
           !knowledgeMessage,
         );
       }
