@@ -354,10 +354,8 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
       const revision = completionRevisions.get(key) || 0;
       if (revision !== action.previousRevision || pendingCompletions.has(key))
         throw new Error('The action completion context is stale.');
-      if (step.opens && target(demo, step.opens)) {
-        pendingCompletions.set(key, { ...action });
-        return;
-      }
+      if (step.opens && target(demo, step.opens))
+        throw new Error('The expected destination was already visible before this action.');
       const control = target(demo, step.target);
       if (!control || control.matches(':disabled, [aria-disabled="true"], button[type="submit"], input[type="submit"], button[type="reset"]') ||
           (control instanceof HTMLButtonElement && control.form && control.type !== 'button') ||
@@ -429,12 +427,22 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
           const explicitDemo = input.mode === 'demo' ||
             /\b(?:demo|demonstrate|show me|walk me through|dikhao|end to end)\b/i.test(input.request);
           const explanationOnly = /\b(?:without (?:a )?demo|(?:just|only|sirf) explain|explain only)\b/i.test(input.request);
-          const registeredDemoWorkflowId = entry?.feature.presentation?.demoWorkflowId;
-          const exactRegisteredDemo = !selection && exact.length === 1 && !!entry?.demo &&
-            available(entry) && !!registeredDemoWorkflowId;
+          const embeddedDemos = !selection && explicitDemo && !explanationOnly
+            ? entries.flatMap((candidate) => {
+              if (!candidate.demo || !available(candidate) || !inScope(candidate)) return [];
+              const score = Math.max(0, ...[...candidate.commands]
+                .filter((alias) => alias && ` ${requested} `.includes(` ${alias} `))
+                .map((alias) => alias.length));
+              return score ? [{ candidate, score }] : [];
+            }).sort((left, right) => right.score - left.score)
+            : [];
+          const embeddedDemo = embeddedDemos[0]?.score !== embeddedDemos[1]?.score
+            ? embeddedDemos[0]?.candidate : undefined;
+          const registeredDemo = exact.length === 1 && entry?.demo && available(entry)
+            ? entry : embeddedDemo;
+          const registeredDemoWorkflowId = registeredDemo?.feature.presentation?.demoWorkflowId;
           if (providerFirst && discover && !selection) {
-            if (!exactRegisteredDemo || !explicitDemo || explanationOnly) return askHost();
-            if (!entry || !registeredDemoWorkflowId) return askHost();
+            if (!registeredDemo || !registeredDemoWorkflowId || !explicitDemo || explanationOnly) return askHost();
             let context: NavigatorBrainDecision | undefined;
             try {
               context = await askHost();
@@ -442,13 +450,13 @@ export function createConfiguredNavigator(options: NavigatorConfiguredOptions): 
               signal.throwIfAborted();
             }
             const contextFeature = input.features.find(({ id }) => id === context?.featureId);
-            const sameFeature = contextFeature && command(contextFeature.name) === command(entry.feature.name);
+            const sameFeature = contextFeature && command(contextFeature.name) === command(registeredDemo.feature.name);
             return {
               intent: 'workflow',
-              featureId: entry.feature.id,
+              featureId: registeredDemo.feature.id,
               workflowId: registeredDemoWorkflowId,
-              explanation: sameFeature ? safeText(context?.explanation) ?? entry.feature.description
-                : entry.feature.description,
+              explanation: sameFeature ? safeText(context?.explanation) ?? registeredDemo.feature.description
+                : registeredDemo.feature.description,
               ...(sameFeature && safeText(context?.closing, 500) ? { closing: safeText(context?.closing, 500) } : {}),
             };
           }

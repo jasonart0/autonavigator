@@ -20,7 +20,7 @@
     "@angular/compiler": "^21.2.0",
     "@angular/core": "^21.2.0",
     "@angular/platform-browser": "^21.2.0",
-    "auto-navigator": "file:dist/auto-navigator-1.0.22.tgz",
+    "auto-navigator": "file:dist/auto-navigator-1.0.23.tgz",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

@@ -72,3 +72,56 @@ it('does not create completion evidence when the expected destination was alread
     .rejects.toThrow('already visible before this action');
   expect(host.readCompletionRevision?.(action.completionSignal, action.sessionId)).toBe(0);
 });
+
+it('routes an explicit natural-language request to the longest matching registered demo', async () => {
+  document.body.innerHTML = '<button id="scribe" type="button">AI Scribe</button>';
+  const button = document.querySelector<HTMLElement>('#scribe')!;
+  Object.defineProperty(button, 'getClientRects', { configurable: true, value: () => ({ length: 1 }) });
+  const config = createConfiguredNavigator({
+    applicationName: 'Test host',
+    document,
+    isAuthenticated: () => true,
+    discover: true,
+    providerFirst: true,
+    voice: false,
+    demos: [{
+      id: 'ai-scribe',
+      workflowId: 'ai-scribe-workflow',
+      name: 'AI Scribe',
+      aliases: ['ai scribe'],
+      description: 'Prepare an AI Scribe draft.',
+      result: 'The AI Scribe draft is ready for review.',
+      steps: [{
+        id: 'open-scribe',
+        label: 'AI Scribe',
+        instruction: 'Open AI Scribe.',
+        target: { selector: '#scribe' },
+      }],
+    }, {
+      id: 'ai',
+      workflowId: 'ai-workflow',
+      name: 'AI',
+      description: 'Open the AI area.',
+      result: 'The AI area is open.',
+      steps: [{ id: 'open-ai', label: 'AI', instruction: 'Open AI.', target: { selector: '#scribe' } }],
+    }],
+  });
+
+  const decision = await config.providers!.brain!.explain({
+    request: 'Show me how to use AI Scribe.',
+    mode: 'demo',
+    applicationName: 'Test host',
+    catalogueVersion: 'test',
+    context: {},
+    features: [{ id: 'ai-scribe', name: 'AI Scribe', description: 'Prepare an AI Scribe draft.',
+      moduleNames: [], workflows: [], hasLocation: false },
+      { id: 'ai', name: 'AI', description: 'Open the AI area.',
+        moduleNames: [], workflows: [], hasLocation: false }],
+  }, new AbortController().signal);
+
+  expect(decision).toMatchObject({
+    intent: 'workflow',
+    featureId: 'ai-scribe',
+    workflowId: 'ai-scribe-workflow',
+  });
+});
