@@ -1,17 +1,10 @@
 {
   "name": "auto-navigator",
-  "version": "1.0.18",
+  "version": "0.0.1",
   "scripts": {
     "ng": "ng",
-    "build": "ng build && node tools/copy-package-files.mjs",
-    "watch": "ng build --watch --configuration development",
-    "check:cycles": "node tools/check-cycles.mjs",
-    "audit:prod": "npm audit --omit=dev",
-    "test": "node --test server/index.spec.mjs server/project-discovery.spec.mjs server/project-assistant.spec.mjs server/prompt-understanding.spec.mjs server/playwright-runner.spec.mjs && ng test",
-    "test:browser": "ng build auto-navigator && node tools/browser-smoke/run.mjs",
-    "test:ai-platforms": "node tools/ai-platform-smoke.mjs",
-    "pack:local": "node tools/clean-browser-artifacts.mjs && ng build auto-navigator && node tools/copy-package-files.mjs && npm pack ./dist/auto-navigator --dry-run && npm pack ./dist/auto-navigator --pack-destination ./dist && npm --prefix tools/angular19 run pack && npm run audit:prod",
-    "pack:angular19": "npm --prefix tools/angular19 run pack"
+    "build": "ng build auto-navigator",
+    "watch": "ng build auto-navigator --watch --configuration development"
   },
   "private": true,
   "packageManager": "npm@10.9.3",
@@ -20,7 +13,6 @@
     "@angular/compiler": "^21.2.0",
     "@angular/core": "^21.2.0",
     "@angular/platform-browser": "^21.2.0",
-    "auto-navigator": "file:dist/auto-navigator-1.0.23.tgz",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -28,10 +20,7 @@
     "@angular/build": "^21.2.31",
     "@angular/cli": "^21.2.31",
     "@angular/compiler-cli": "^21.2.0",
-    "jsdom": "^28.0.0",
     "ng-packagr": "^21.2.0",
-    "prettier": "^3.8.1",
-    "typescript": "~5.9.2",
-    "vitest": "^4.0.8"
+    "typescript": "~5.9.2"
   }
 }
